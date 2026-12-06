@@ -3,14 +3,14 @@ import Foundation
 // MARK: - PrivacyInfo.xcprivacy / App Store 收据
 
 /// 一份 PrivacyInfo.xcprivacy 的解析结果。
-struct PrivacyManifest: Identifiable {
-    struct AccessedAPI: Identifiable {
+struct PrivacyManifest: Identifiable, Codable {
+    struct AccessedAPI: Identifiable, Codable {
         var id: String { "\(type)|\(reasons.joined(separator: ","))" }
         let type: String
         let reasons: [String]
     }
 
-    struct CollectedData {
+    struct CollectedData: Codable {
         let type: String
         let linked: Bool?
         let tracking: Bool?

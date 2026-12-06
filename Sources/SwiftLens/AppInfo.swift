@@ -20,14 +20,14 @@ struct LaunchAgentItem: Identifiable {
     }
 }
 
-struct BundleURLType {
+struct BundleURLType: Codable {
     let name: String?
     let role: String?
     let schemes: [String]
 }
 
 /// 顶层目录体积构成（Contents/MacOS、Frameworks、Resources…）。
-struct SizeBreakdownItem: Identifiable {
+struct SizeBreakdownItem: Identifiable, Codable {
     var id: String { name }
     let name: String
     let size: UInt64

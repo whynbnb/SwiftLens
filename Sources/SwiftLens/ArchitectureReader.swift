@@ -2,7 +2,7 @@ import Foundation
 import MachO
 
 enum ArchitectureReader {
-    struct ArchInfo {
+    struct ArchInfo: Codable {
         let name: String
         let cpuType: String
         let cpuTypeValue: Int32
@@ -18,7 +18,7 @@ enum ArchitectureReader {
         var platforms: [String] { builds.map(\.platform) }
     }
 
-    struct BuildInfo {
+    struct BuildInfo: Codable {
         let platform: String
         let minOS: String?
         let sdk: String?

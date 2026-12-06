@@ -14,6 +14,9 @@ struct ContentView: View {
     @State private var spinnerSpin: Bool = false   // 持续旋转的触发开关
     @State private var loadID: UInt = 0            // 加载请求 token, 防止旧任务覆盖新结果
     @State private var pendingTitle: String?       // 加载中显示的目标 app 名
+    @State private var savingBaseline = false
+    @State private var savedBaseline: URL?
+    @State private var baselineError = false
 
     var body: some View {
         Group {
@@ -94,6 +97,12 @@ struct ContentView: View {
                         .keyboardShortcut("r", modifiers: .command)
                         .disabled(loading)
                         Button {
+                            saveBaseline(for: info.bundleURL)
+                        } label: {
+                            Label(L10n.t(savingBaseline ? .savingSnapshot : .saveSnapshot), systemImage: "clock.badge.checkmark")
+                        }
+                        .disabled(loading || savingBaseline)
+                        Button {
                             NSWorkspace.shared.activateFileViewerSelecting([info.bundleURL])
                         } label: {
                             Label(L10n.t(.revealInFinder), systemImage: "folder")
@@ -158,6 +167,17 @@ struct ContentView: View {
             Button(L10n.t(.close), role: .cancel) { lastError = nil }
         } message: {
             Text(lastError ?? "")
+        }
+        .alert(L10n.t(.snapshotSaved), isPresented: Binding(
+            get: { savedBaseline != nil }, set: { if !$0 { savedBaseline = nil } }
+        ), presenting: savedBaseline) { url in
+            Button(L10n.t(.revealInFinder)) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+            Button(L10n.t(.close), role: .cancel) { savedBaseline = nil }
+        } message: { url in
+            Text(url.deletingPathExtension().lastPathComponent)
+        }
+        .alert(L10n.t(.snapshotSaveFailed), isPresented: $baselineError) {
+            Button(L10n.t(.close), role: .cancel) {}
         }
         // 设置 sheet 现在由 SwiftLensApp 统一管理，工具栏按钮只负责发通知
     }
@@ -246,6 +266,19 @@ struct ContentView: View {
     // MARK: - Actions
     private func recentText(_ entry: RecentAppEntry, status: RecentAppStatus) -> String {
         status == .valid ? entry.name : "\(entry.name) — \(status.localizedName)"
+    }
+
+    private func saveBaseline(for url: URL) {
+        let work = appState.readingURL(for: url, bookmark: appState.currentAppBookmark)
+        savingBaseline = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            let file = try? ComparisonSnapshot.capture(work).saveBaseline()
+            DispatchQueue.main.async {
+                savingBaseline = false
+                savedBaseline = file
+                baselineError = file == nil
+            }
+        }
     }
 
     private func openPanel() {

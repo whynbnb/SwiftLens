@@ -5,7 +5,7 @@ import CryptoKit
 // MARK: - 代码签名信息
 
 struct CodeSignInfo {
-    enum SignedState: String {
+    enum SignedState: String, Codable {
         case signed       = "signed"
         case adhoc        = "adhoc"
         case unsigned     = "unsigned"
@@ -20,7 +20,7 @@ struct CodeSignInfo {
             }
         }
     }
-    enum Validity: String {
+    enum Validity: String, Codable {
         case valid    = "valid"
         case invalid  = "invalid"
         case untested = "untested"
@@ -40,7 +40,7 @@ struct CodeSignInfo {
             }
         }
     }
-    enum Distribution: String {
+    enum Distribution: String, Codable {
         case devID          = "developer-id"
         case macAppStore    = "mac-app-store"
         case iosAppStore    = "ios-app-store"
@@ -57,7 +57,7 @@ struct CodeSignInfo {
         }
     }
 
-    enum Notarization: String {
+    enum Notarization: String, Codable {
         case unverified
         case notApplicable = "not-applicable"
 

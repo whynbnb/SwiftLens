@@ -9,8 +9,8 @@ struct CompareView: View {
 
     @State private var oldURL: URL?
     @State private var newURL: URL?
-    @State private var oldInfo: AppInfo?
-    @State private var newInfo: AppInfo?
+    @State private var oldInfo: ComparisonSnapshot?
+    @State private var newInfo: ComparisonSnapshot?
     @State private var isLoading = false
     @State private var failedURL: URL?
     @State private var loadToken: UInt = 0
@@ -28,7 +28,8 @@ struct CompareView: View {
                 if isLoading {
                     loadingCard
                 } else if let failedURL {
-                    Label("\(L10n.t(.cmpUnreadableApp)): \(failedURL.lastPathComponent)", systemImage: "exclamationmark.triangle")
+                    let error = isSnapshot(failedURL) ? L10n.t(.snapshotUnreadable) : L10n.t(.cmpUnreadableApp)
+                    Label("\(error): \(failedURL.lastPathComponent)", systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.orange)
                 } else if let comparison {
                     summaryCard(comparison)
@@ -77,7 +78,7 @@ struct CompareView: View {
                             onPick: { pick(slot: .old) },
                             onClear: { oldURL = nil; oldInfo = nil },
                             onDropURL: { url in set(url, for: .old) },
-                            recentMenu: { recentMenu(for: .old) })
+                            additionalInputs: { additionalInputs(for: .old) })
             Button {
                 swap(&oldURL, &newURL)
             } label: {
@@ -95,7 +96,7 @@ struct CompareView: View {
                             onPick: { pick(slot: .new) },
                             onClear: { newURL = nil; newInfo = nil },
                             onDropURL: { url in set(url, for: .new) },
-                            recentMenu: { recentMenu(for: .new) })
+                            additionalInputs: { additionalInputs(for: .new) })
         }
     }
 
@@ -349,8 +350,8 @@ struct CompareView: View {
 
     // MARK: 文本辅助
 
-    private func versionText(_ info: AppInfo) -> String {
-        let name = info.displayName ?? info.bundleName ?? info.bundleURL.deletingPathExtension().lastPathComponent
+    private func versionText(_ info: ComparisonSnapshot) -> String {
+        let name = info.name
         let version = [info.bundleShortVersion, info.bundleVersion.map { "(\($0))" }]
             .compactMap { $0 }.joined(separator: " ")
         return version.isEmpty ? name : "\(name) \(version)"
@@ -372,8 +373,13 @@ struct CompareView: View {
 
     private enum Slot { case old, new }
 
+    private func isSnapshot(_ url: URL) -> Bool {
+        url.pathExtension.lowercased() == ComparisonSnapshot.fileExtension
+    }
+
     @ViewBuilder
-    private func recentMenu(for slot: Slot) -> some View {
+    private func additionalInputs(for slot: Slot) -> some View {
+        Button(L10n.t(.openSnapshot)) { pick(slot: slot, snapshot: true) }
         if appState.recentAppsEnabled, !appState.recentApps.isEmpty {
             Menu(L10n.t(.recentApps)) {
                 ForEach(appState.recentApps) { entry in
@@ -389,16 +395,21 @@ struct CompareView: View {
         }
     }
 
-    private func pick(slot: Slot) {
+    private func pick(slot: Slot, snapshot: Bool = false) {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = [.application]
+        if snapshot {
+            panel.allowedContentTypes = [UTType(filenameExtension: ComparisonSnapshot.fileExtension) ?? .data]
+            panel.directoryURL = ComparisonSnapshot.baselinesDirectory
+        } else {
+            panel.allowedContentTypes = [.application]
+        }
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
         panel.canCreateDirectories = false
         panel.treatsFilePackagesAsDirectories = false
-        panel.title = L10n.t(.cmpPickApp)
-        if panel.runModal() == .OK, let url = panel.url {
+        panel.title = L10n.t(snapshot ? .openSnapshot : .cmpPickApp)
+        if panel.runModal() == .OK, let url = panel.url, !snapshot || isSnapshot(url) {
             set(url, for: slot)
         }
     }
@@ -406,8 +417,10 @@ struct CompareView: View {
     private func set(_ url: URL, for slot: Slot) {
         forceCompare = false
         switch slot {
-        case .old: oldURL = url
-        case .new: newURL = url
+        case .old:
+            if oldURL == url { reload() } else { oldURL = url }
+        case .new:
+            if newURL == url { reload() } else { newURL = url }
         }
     }
 
@@ -450,10 +463,13 @@ struct CompareView: View {
         isLoading = true
         let language = appState.language
         DispatchQueue.global(qos: .userInitiated).async {
-            func load(_ url: URL) -> AppInfo? {
-                let access = url.startAccessingSecurityScopedResource()
-                defer { if access { url.stopAccessingSecurityScopedResource() } }
-                return AppInfoLoader.loadForComparison(url: url)
+            func load(_ url: URL) -> ComparisonSnapshot? {
+                if url.pathExtension.lowercased() == ComparisonSnapshot.fileExtension {
+                    let access = url.startAccessingSecurityScopedResource()
+                    defer { if access { url.stopAccessingSecurityScopedResource() } }
+                    return try? ComparisonSnapshot.read(url)
+                }
+                return try? ComparisonSnapshot.capture(url)
             }
             let loadedOld = load(old)
             let loadedNew = loadedOld == nil ? nil : load(new)
@@ -488,14 +504,14 @@ struct CompareView: View {
 
 // MARK: - 版本槽
 
-private struct CompareSlotView<RecentMenu: View>: View {
+private struct CompareSlotView<AdditionalInputs: View>: View {
     let title: String
     let url: URL?
-    let info: AppInfo?
+    let info: ComparisonSnapshot?
     let onPick: () -> Void
     let onClear: () -> Void
     let onDropURL: (URL) -> Void
-    @ViewBuilder let recentMenu: () -> RecentMenu
+    @ViewBuilder let additionalInputs: () -> AdditionalInputs
 
     @State private var isTargeted = false
 
@@ -505,7 +521,7 @@ private struct CompareSlotView<RecentMenu: View>: View {
                 Text(title)
                     .font(.subheadline.weight(.semibold))
                 Spacer()
-                recentMenu()
+                additionalInputs()
                 if url != nil {
                     Button(L10n.t(.cmpChange), action: onPick)
                         .buttonStyle(.link).font(.caption)
@@ -515,15 +531,14 @@ private struct CompareSlotView<RecentMenu: View>: View {
             }
             if let info {
                 HStack(alignment: .top, spacing: 10) {
-                    if let icon = info.icon {
-                        Image(nsImage: icon)
-                            .resizable()
-                            .interpolation(.high)
-                            .frame(width: 40, height: 40)
+                    if let url, url.pathExtension.lowercased() == ComparisonSnapshot.fileExtension {
+                        Image(systemName: "clock.badge.checkmark").font(.title).frame(width: 40, height: 40)
+                    } else if let url {
+                        Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
+                            .resizable().interpolation(.high).frame(width: 40, height: 40)
                     }
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(info.displayName ?? info.bundleName
-                             ?? info.bundleURL.deletingPathExtension().lastPathComponent)
+                        Text(info.name)
                             .font(.headline)
                         Text(versionLine(info))
                             .font(.caption)
@@ -534,6 +549,10 @@ private struct CompareSlotView<RecentMenu: View>: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.middle)
+                        if url?.pathExtension.lowercased() == ComparisonSnapshot.fileExtension {
+                            Text("\(L10n.t(.snapshotCaptured)): \(info.capturedAt.formatted())")
+                                .font(.caption2).foregroundStyle(.secondary)
+                        }
                     }
                 }
                 Text(url?.path ?? "")
@@ -567,14 +586,14 @@ private struct CompareSlotView<RecentMenu: View>: View {
         .onDrop(of: [.fileURL], isTargeted: $isTargeted) { providers in
             guard let provider = providers.first else { return false }
             _ = provider.loadObject(ofClass: URL.self) { dropped, _ in
-                guard let dropped, dropped.pathExtension.lowercased() == "app" else { return }
+                guard let dropped, ["app", ComparisonSnapshot.fileExtension].contains(dropped.pathExtension.lowercased()) else { return }
                 DispatchQueue.main.async { onDropURL(dropped) }
             }
             return true
         }
     }
 
-    private func versionLine(_ info: AppInfo) -> String {
+    private func versionLine(_ info: ComparisonSnapshot) -> String {
         let v = info.bundleShortVersion ?? "—"
         if let b = info.bundleVersion, !b.isEmpty { return "\(v) (\(b))" }
         return v

@@ -46,15 +46,15 @@ struct SoftwareMatchResult {
 
 /// 两个版本的完整对比结果。
 struct AppComparison {
-    let old: AppInfo
-    let new: AppInfo
+    let old: ComparisonSnapshot
+    let new: ComparisonSnapshot
     let match: SoftwareMatchResult
     let sections: [DiffSection]
     let sizeChanges: SizeChanges
     /// 身份证据一般但差异比例过高：提示可能是大版本更新，也可能不是同一软件。
     let caution: Bool
 
-    init(old: AppInfo, new: AppInfo, match: SoftwareMatchResult, sections: [DiffSection]) {
+    init(old: ComparisonSnapshot, new: ComparisonSnapshot, match: SoftwareMatchResult, sections: [DiffSection]) {
         self.old = old
         self.new = new
         self.match = match
@@ -71,7 +71,7 @@ struct AppComparison {
     var itemCount: Int { sections.reduce(0) { $0 + $1.items.count } }
 
     var sizeDelta: Int64 { Int64(new.fileSize) - Int64(old.fileSize) }
-    var fileDelta: Int { new.bundleTree.totalFiles - old.bundleTree.totalFiles }
+    var fileDelta: Int { new.totalFiles - old.totalFiles }
 
     var highlights: [DiffSection] {
         let identityFields: Set<String> = [
@@ -96,7 +96,7 @@ struct AppComparison {
         sections.reduce(0) { $0 + $1.items.filter { $0.kind == .unverified }.count }
     }
 
-    var inputsComplete: Bool { old.bundleTree.scanComplete && new.bundleTree.scanComplete }
+    var inputsComplete: Bool { old.scanComplete && new.scanComplete }
 
     struct SizeChanges {
         struct Entry: Identifiable {
@@ -111,15 +111,15 @@ struct AppComparison {
         let reductions: [Entry]
         let groups: [Entry]
 
-        init(old: AppInfo, new: AppInfo) {
-            let before = old.bundleTree.comparisonFiles
-            let after = new.bundleTree.comparisonFiles
+        init(old: ComparisonSnapshot, new: ComparisonSnapshot) {
+            let before = old.comparisonFiles
+            let after = new.comparisonFiles
             var changes: [Entry] = []
             for path in Set(before.keys).union(after.keys) {
                 let left = before[path]?.size
                 let right = after[path]?.size
-                guard left != nil || old.bundleTree.scanComplete,
-                      right != nil || new.bundleTree.scanComplete,
+                guard left != nil || old.scanComplete,
+                      right != nil || new.scanComplete,
                       (left ?? 0) != (right ?? 0) else { continue }
                 changes.append(.init(path: path, before: left, after: right))
             }
@@ -140,8 +140,8 @@ struct AppComparison {
     }
 
     func report(asJSON: Bool, manuallyConfirmed: Bool) -> String? {
-        func version(_ info: AppInfo) -> [String: Any] {
-            ["name": info.displayName ?? info.bundleName ?? info.bundleURL.lastPathComponent,
+        func version(_ info: ComparisonSnapshot) -> [String: Any] {
+            ["name": info.name,
              "bundleIdentifier": info.bundleIdentifier as Any? ?? NSNull(),
              "version": info.bundleShortVersion as Any? ?? NSNull(),
              "build": info.bundleVersion as Any? ?? NSNull()]
@@ -172,9 +172,8 @@ struct AppComparison {
                 specials.contains($0) ? "\\\($0)" : String($0)
             }.joined()
         }
-        func description(_ info: AppInfo) -> String {
-            let name = info.displayName ?? info.bundleName ?? info.bundleURL.lastPathComponent
-            return [name, info.bundleShortVersion, info.bundleVersion.map { "(\($0))" }, info.bundleIdentifier]
+        func description(_ info: ComparisonSnapshot) -> String {
+            [info.name, info.bundleShortVersion, info.bundleVersion.map { "(\($0))" }, info.bundleIdentifier]
                 .compactMap { $0 }.map(escaped).joined(separator: " · ")
         }
         var lines = ["# \(L10n.t(.compareWindowTitle))", "", "\(description(old)) → \(description(new))", "",
@@ -197,7 +196,7 @@ struct AppComparison {
 enum AppComparator {
 
     // MARK: 入口
-    static func compare(old: AppInfo, new: AppInfo) -> AppComparison {
+    static func compare(old: ComparisonSnapshot, new: ComparisonSnapshot) -> AppComparison {
         let match = evaluateMatch(old: old, new: new)
         var sections: [DiffSection] = []
         sections.append(identitySection(old: old, new: new))
@@ -218,7 +217,7 @@ enum AppComparator {
 
     // MARK: 同一软件判定
 
-    static func evaluateMatch(old: AppInfo, new: AppInfo) -> SoftwareMatchResult {
+    static func evaluateMatch(old: ComparisonSnapshot, new: ComparisonSnapshot) -> SoftwareMatchResult {
         var evidence: [String] = []
         var concerns: [String] = []
         var score = 0
@@ -227,14 +226,12 @@ enum AppComparator {
         let newBID = clean(new.bundleIdentifier)?.lowercased()
         let bundleIDSame = oldBID != nil && oldBID == newBID
 
-        let oldTeam = clean(old.codeSign.teamIdentifier)
-        let newTeam = clean(new.codeSign.teamIdentifier)
+        let oldTeam = clean(old.signature.teamIdentifier)
+        let newTeam = clean(new.signature.teamIdentifier)
         let teamSame = oldTeam != nil && oldTeam == newTeam
 
-        let oldName = normalizedName(old.displayName ?? old.bundleName
-            ?? old.bundleURL.deletingPathExtension().lastPathComponent)
-        let newName = normalizedName(new.displayName ?? new.bundleName
-            ?? new.bundleURL.deletingPathExtension().lastPathComponent)
+        let oldName = normalizedName(old.name)
+        let newName = normalizedName(new.name)
         let nameSame = !oldName.isEmpty && oldName == newName
         let nameSimilarity = tokenSimilarity(oldName, newName)
 
@@ -242,14 +239,14 @@ enum AppComparator {
         let newExec = clean(new.executableName)?.lowercased()
         let execSame = oldExec != nil && oldExec == newExec
 
-        let oldCert = old.codeSign.certificates.first?.sha256
-        let newCert = new.codeSign.certificates.first?.sha256
+        let oldCert = old.signature.leafSHA256
+        let newCert = new.signature.leafSHA256
         let certSame = oldCert != nil && oldCert == newCert
         let teamsConflict = oldTeam != nil && newTeam != nil && !teamSame
-        let distributionConflict = old.codeSign.distribution != .unknown && new.codeSign.distribution != .unknown
-            && old.codeSign.distribution != new.codeSign.distribution
-        let signedIDSame = old.codeSign.validity == .valid && new.codeSign.validity == .valid
-            && old.codeSign.identifier != nil && old.codeSign.identifier == new.codeSign.identifier
+        let distributionConflict = old.signature.distribution != .unknown && new.signature.distribution != .unknown
+            && old.signature.distribution != new.signature.distribution
+        let signedIDSame = old.signature.validity == .valid && new.signature.validity == .valid
+            && old.signature.identifier != nil && old.signature.identifier == new.signature.identifier
         let genericExecutables: Set<String> = ["app", "application", "launcher", "main", "run", "start", "electron", "java", "python", "executable", "bootstrap"]
         let distinctiveExecutable = execSame && oldExec.map { !genericExecutables.contains($0) } == true
 
@@ -301,8 +298,8 @@ enum AppComparator {
             concerns.append(L10n.t(.cmpConcernStructure))
         }
 
-        if old.codeSign.state == .unsigned || new.codeSign.state == .unsigned
-            || old.codeSign.state == .adhoc || new.codeSign.state == .adhoc {
+        if old.signature.state == .unsigned || new.signature.state == .unsigned
+            || old.signature.state == .adhoc || new.signature.state == .adhoc {
             concerns.append(L10n.t(.cmpConcernSigning))
         }
 
@@ -323,7 +320,7 @@ enum AppComparator {
     }
 
     /// 内嵌结构重合度：子 bundle / 依赖 / 隐私清单 / 启动项路径的 Jaccard 系数。
-    private static func structureOverlap(old: AppInfo, new: AppInfo)
+    private static func structureOverlap(old: ComparisonSnapshot, new: ComparisonSnapshot)
         -> (ratio: Double, common: Int, emptyOnBothSides: Bool) {
         let a = notablePaths(old)
         let b = notablePaths(new)
@@ -334,7 +331,7 @@ enum AppComparator {
         return (Double(inter.count) / Double(union.count), inter.count, false)
     }
 
-    private static func notablePaths(_ info: AppInfo) -> Set<String> {
+    private static func notablePaths(_ info: ComparisonSnapshot) -> Set<String> {
         var set = Set<String>()
         for sub in info.subBundles {
             set.insert("sub:" + sub.relativePath.lowercased())
@@ -367,7 +364,7 @@ enum AppComparator {
 
     // MARK: 各分区
 
-    private static func identitySection(old: AppInfo, new: AppInfo) -> DiffSection {
+    private static func identitySection(old: ComparisonSnapshot, new: ComparisonSnapshot) -> DiffSection {
         var items: [DiffItem] = []
         items.append(row("CFBundleDisplayName", clean(old.displayName), clean(new.displayName)))
         items.append(row("CFBundleName", clean(old.bundleName), clean(new.bundleName)))
@@ -382,30 +379,30 @@ enum AppComparator {
                          clean(old.minimumOSVersion), clean(new.minimumOSVersion)))
         items.append(row("DTSDKName", clean(old.sdkVersion), clean(new.sdkVersion)))
         items.append(row("TeamIdentifier",
-                         clean(old.codeSign.teamIdentifier), clean(new.codeSign.teamIdentifier)))
+                          clean(old.signature.teamIdentifier), clean(new.signature.teamIdentifier)))
         items.append(row(L10n.t(.signState),
-                         old.codeSign.state.localizedName, new.codeSign.state.localizedName))
+                          old.signature.state.localizedName, new.signature.state.localizedName))
         items.append(row(L10n.t(.validity),
-                         old.codeSign.validity.localizedName, new.codeSign.validity.localizedName))
+                          old.signature.validity.localizedName, new.signature.validity.localizedName))
         items.append(row(L10n.t(.strictValidation),
-                         old.codeSign.strictValidity.strictName, new.codeSign.strictValidity.strictName))
+                          old.signature.strictValidity.strictName, new.signature.strictValidity.strictName))
         items.append(row(L10n.t(.notarization),
-                         old.codeSign.notarization.localizedName, new.codeSign.notarization.localizedName))
+                          old.signature.notarization.localizedName, new.signature.notarization.localizedName))
         items.append(row(L10n.t(.distribution),
-                         old.codeSign.distribution.localizedName, new.codeSign.distribution.localizedName))
-        items.append(row(L10n.t(.stapledTicket), old.codeSign.hasStapledTicket.map(yesNo), new.codeSign.hasStapledTicket.map(yesNo)))
-        items.append(row(L10n.t(.cmpSandbox), old.isSandboxed.map(yesNo), new.isSandboxed.map(yesNo)))
+                          old.signature.distribution.localizedName, new.signature.distribution.localizedName))
+        items.append(row(L10n.t(.stapledTicket), old.signature.hasStapledTicket.map(yesNo), new.signature.hasStapledTicket.map(yesNo)))
+        items.append(row(L10n.t(.cmpSandbox), old.signature.isSandboxed.map(yesNo), new.signature.isSandboxed.map(yesNo)))
         items.append(row(L10n.t(.hardenedRuntime),
-                         yesNo(old.codeSign.hasHardenedRuntime), yesNo(new.codeSign.hasHardenedRuntime)))
+                          yesNo(old.signature.hasHardenedRuntime), yesNo(new.signature.hasHardenedRuntime)))
         items.append(row(L10n.t(.libraryValidation),
-                         old.codeSign.hasLibraryValidation.map(yesNo), new.codeSign.hasLibraryValidation.map(yesNo)))
+                          old.signature.hasLibraryValidation.map(yesNo), new.signature.hasLibraryValidation.map(yesNo)))
         items.append(row(L10n.t(.masReceipt), yesNo(old.hasMASReceipt), yesNo(new.hasMASReceipt)))
         return DiffSection(id: "identity", title: L10n.t(.cmpIdentity), items: items)
     }
 
-    private static func structureSection(old: AppInfo, new: AppInfo) -> DiffSection {
-        let oldRoles = old.bundleTree.roles
-        let newRoles = new.bundleTree.roles
+    private static func structureSection(old: ComparisonSnapshot, new: ComparisonSnapshot) -> DiffSection {
+        let oldRoles = old.roles
+        let newRoles = new.roles
         var items: [DiffItem] = []
         for role in BundleRole.allCases {
             let o = oldRoles.contains(role)
@@ -418,11 +415,11 @@ enum AppComparator {
         return DiffSection(id: "structure", title: L10n.t(.cmpStructure), items: items)
     }
 
-    private static func sizeSection(old: AppInfo, new: AppInfo) -> DiffSection {
+    private static func sizeSection(old: ComparisonSnapshot, new: ComparisonSnapshot) -> DiffSection {
         var items: [DiffItem] = []
         items.append(sizeItem(label: L10n.t(.totalSize), old: old.fileSize, new: new.fileSize))
         items.append(row(L10n.t(.cmpFileCount),
-                         "\(old.bundleTree.totalFiles)", "\(new.bundleTree.totalFiles)"))
+                         "\(old.totalFiles)", "\(new.totalFiles)"))
 
         let oldMap = Dictionary(uniqueKeysWithValues: old.sizeBreakdown.map { ($0.name, $0.size) })
         let newMap = Dictionary(uniqueKeysWithValues: new.sizeBreakdown.map { ($0.name, $0.size) })
@@ -439,7 +436,7 @@ enum AppComparator {
         return DiffSection(id: "size", title: L10n.t(.cmpSize), items: items)
     }
 
-    private static func architectureSection(old: AppInfo, new: AppInfo) -> DiffSection {
+    private static func architectureSection(old: ComparisonSnapshot, new: ComparisonSnapshot) -> DiffSection {
         let oldMap = Dictionary(grouping: old.architectures, by: \.name)
         let newMap = Dictionary(grouping: new.architectures, by: \.name)
         let names = Array(Set(oldMap.keys).union(newMap.keys)).sorted()
@@ -458,7 +455,7 @@ enum AppComparator {
         return DiffSection(id: "arch", title: L10n.t(.architectures), items: items)
     }
 
-    private static func dependencySection(old: AppInfo, new: AppInfo) -> DiffSection {
+    private static func dependencySection(old: ComparisonSnapshot, new: ComparisonSnapshot) -> DiffSection {
         let oldMap = Dictionary(uniqueKeysWithValues:
             (old.dependencies?.entries ?? []).map { ($0.path, $0) })
         let newMap = Dictionary(uniqueKeysWithValues:
@@ -467,8 +464,7 @@ enum AppComparator {
         var items: [DiffItem] = []
         for path in paths {
             items.append(item(label: path,
-                              old: oldMap[path].map { depValue($0, bundleURL: old.bundleURL) },
-                              new: newMap[path].map { depValue($0, bundleURL: new.bundleURL) }))
+                              old: oldMap[path].map(depValue), new: newMap[path].map(depValue)))
         }
         let oldPaths = Dictionary(grouping: old.dependencies?.runPaths ?? [], by: \.architecture)
         let newPaths = Dictionary(grouping: new.dependencies?.runPaths ?? [], by: \.architecture)
@@ -480,7 +476,7 @@ enum AppComparator {
         return DiffSection(id: "deps", title: L10n.t(.dependencies), items: items)
     }
 
-    private static func subBundleSection(old: AppInfo, new: AppInfo) -> DiffSection {
+    private static func subBundleSection(old: ComparisonSnapshot, new: ComparisonSnapshot) -> DiffSection {
         let oldMap = Dictionary(uniqueKeysWithValues: old.subBundles.map { ($0.relativePath, $0) })
         let newMap = Dictionary(uniqueKeysWithValues: new.subBundles.map { ($0.relativePath, $0) })
         let paths = Array(Set(oldMap.keys).union(newMap.keys)).sorted()
@@ -493,17 +489,17 @@ enum AppComparator {
         return DiffSection(id: "subBundles", title: L10n.t(.subBundles), items: items)
     }
 
-    private static func entitlementsSection(old: AppInfo, new: AppInfo) -> DiffSection {
+    private static func entitlementsSection(old: ComparisonSnapshot, new: ComparisonSnapshot) -> DiffSection {
         return flatSection(id: "entitlements", title: L10n.t(.entitlements),
-                           old: old.codeSign.entitlements ?? [:], new: new.codeSign.entitlements ?? [:])
+                           old: old.entitlements, new: new.entitlements)
     }
 
-    private static func plistSection(old: AppInfo, new: AppInfo) -> DiffSection {
+    private static func plistSection(old: ComparisonSnapshot, new: ComparisonSnapshot) -> DiffSection {
         flatSection(id: "plist", title: L10n.t(.cmpPlist),
                     old: old.rawInfoPlist, new: new.rawInfoPlist)
     }
 
-    private static func documentTypeSection(old: AppInfo, new: AppInfo) -> DiffSection {
+    private static func documentTypeSection(old: ComparisonSnapshot, new: ComparisonSnapshot) -> DiffSection {
         let oldMap = docTypeMap(old.documentTypes)
         let newMap = docTypeMap(new.documentTypes)
         var items: [DiffItem] = []
@@ -513,8 +509,8 @@ enum AppComparator {
         return DiffSection(id: "docTypes", title: L10n.t(.documentTypes), items: items)
     }
 
-    private static func urlSchemeSection(old: AppInfo, new: AppInfo) -> DiffSection {
-        func declarations(_ info: AppInfo) -> [String: [String]] {
+    private static func urlSchemeSection(old: ComparisonSnapshot, new: ComparisonSnapshot) -> DiffSection {
+        func declarations(_ info: ComparisonSnapshot) -> [String: [String]] {
             var groups: [String: [String]] = [:]
             for type in info.urlTypes {
                 let details = [type.name.map { "CFBundleURLName: \($0)" }, type.role.map { "CFBundleTypeRole: \($0)" }]
@@ -534,7 +530,7 @@ enum AppComparator {
         return DiffSection(id: "urlSchemes", title: L10n.t(.urlSchemes), items: items)
     }
 
-    private static func privacySection(old: AppInfo, new: AppInfo) -> DiffSection {
+    private static func privacySection(old: ComparisonSnapshot, new: ComparisonSnapshot) -> DiffSection {
         let oldMap = Dictionary(uniqueKeysWithValues: old.privacyManifests.map { ($0.path, $0) })
         let newMap = Dictionary(uniqueKeysWithValues: new.privacyManifests.map { ($0.path, $0) })
         var items: [DiffItem] = []
@@ -553,8 +549,8 @@ enum AppComparator {
         return DiffSection(id: "privacy", title: L10n.t(.privacyManifests), items: items)
     }
 
-    private static func launchAgentSection(old: AppInfo, new: AppInfo) -> DiffSection {
-        func details(_ item: LaunchAgentItem) -> String {
+    private static func launchAgentSection(old: ComparisonSnapshot, new: ComparisonSnapshot) -> DiffSection {
+        func details(_ item: ComparisonSnapshot.LaunchItem) -> String {
             let rows = item.configurationRows.map { "\($0.0): \($0.1)" }
             return ([item.label] + rows + (item.plist == nil ? [L10n.t(.unreadablePlaceholder)] : [])).joined(separator: "\n")
         }
@@ -567,9 +563,9 @@ enum AppComparator {
         return DiffSection(id: "launchAgents", title: L10n.t(.launchAgents), items: items)
     }
 
-    private static func fileSection(old: AppInfo, new: AppInfo) -> DiffSection {
-        let before = old.bundleTree.comparisonFiles
-        let after = new.bundleTree.comparisonFiles
+    private static func fileSection(old: ComparisonSnapshot, new: ComparisonSnapshot) -> DiffSection {
+        let before = old.comparisonFiles
+        let after = new.comparisonFiles
         func display(_ file: BundleFileSnapshot) -> String {
             let size = "\(file.size) \(L10n.t(.bytesUnit))"
             switch file.kind {
@@ -583,7 +579,7 @@ enum AppComparator {
             let right = after[path]
             let oldDisplay = left.map(display)
             let newDisplay = right.map(display)
-            let uncertainPresence = (left == nil && !old.bundleTree.scanComplete) || (right == nil && !new.bundleTree.scanComplete)
+            let uncertainPresence = (left == nil && !old.scanComplete) || (right == nil && !new.scanComplete)
             let uncertainContents = left != nil && right != nil && left?.size == right?.size
                 && (left?.contentKnown != true || right?.contentKnown != true)
             if uncertainPresence || uncertainContents {
@@ -651,16 +647,13 @@ enum AppComparator {
         return map
     }
 
-    private static func depValue(_ entry: DependencyInfo.Entry, bundleURL: URL) -> String {
+    private static func depValue(_ entry: DependencyInfo.Entry) -> String {
         entry.references.map { reference in
             var parts = [reference.architecture, reference.kind.rawValue, L10n.t(reference.status.label)]
             if let version = reference.currentVersion { parts.append("\(L10n.t(.dylibCurrentVersion)): \(version)") }
             if let version = reference.compatibilityVersion { parts.append("\(L10n.t(.dylibCompatibilityVersion)): \(version)") }
             if let rpath = reference.matchedRPath { parts.append("RPATH: \(rpath)") }
-            if let path = reference.resolvedPath {
-                let prefix = bundleURL.standardizedFileURL.path + "/"
-                parts.append(path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : path)
-            }
+            if let path = reference.resolvedPath { parts.append(path) }
             return parts.joined(separator: " · ")
         }.sorted().joined(separator: "\n")
     }

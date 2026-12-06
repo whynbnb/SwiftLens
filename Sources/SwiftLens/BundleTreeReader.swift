@@ -5,7 +5,7 @@ import CryptoKit
 
 /// .app bundle 中具有固定含义的路径 / 文件。
 /// 标题与说明走 L10n，树中的标注和「经典结构说明」分区共用。
-enum BundleRole: String, CaseIterable, Identifiable {
+enum BundleRole: String, CaseIterable, Identifiable, Codable {
     case bundleRoot
     case contents
     case macos
@@ -182,11 +182,11 @@ struct BundleTree {
     }
 }
 
-struct BundleFileSnapshot: Equatable {
+struct BundleFileSnapshot: Equatable, Codable {
     let size: UInt64
     let kind: Kind
 
-    enum Kind: Equatable {
+    enum Kind: Equatable, Codable {
         case file(hash: String?)
         case symbolicLink(target: String?)
         case other

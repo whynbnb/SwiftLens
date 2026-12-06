@@ -221,6 +221,13 @@ enum L10n {
         case rescanApp
         case inspectionFailed
         case dropPairHint
+        case saveSnapshot
+        case savingSnapshot
+        case openSnapshot
+        case snapshotSaved
+        case snapshotSaveFailed
+        case snapshotUnreadable
+        case snapshotCaptured
         case cmpBundleFiles
         case cmpContentUnverified
         case cmpUnreadableApp
@@ -699,6 +706,9 @@ enum L10n {
         .compatibilityOptionalDeps: "弱链接与延迟加载依赖",
         .rescanApp: "重新扫描", .inspectionFailed: "无法读取应用",
         .dropPairHint: "一次拖入两个 .app 可直接对比，进入后可交换顺序。",
+        .saveSnapshot: "保存发布基线…", .savingSnapshot: "正在保存发布基线…", .openSnapshot: "打开基线…",
+        .snapshotSaved: "已保存发布基线", .snapshotSaveFailed: "无法保存发布基线",
+        .snapshotUnreadable: "基线无法读取或版本不受支持", .snapshotCaptured: "采集时间",
         .cmpBundleFiles: "包内文件差异", .cmpContentUnverified: "文件内容未验证",
         .cmpFilterPlaceholder: "筛选差异项…",
         .cmpIdentity: "基本信息", .cmpSize: "体积与构成", .cmpStructure: "结构变化",
@@ -1035,6 +1045,9 @@ enum L10n {
         .compatibilityOptionalDeps: "Weak-linked and lazy-loaded dependencies",
         .rescanApp: "Rescan", .inspectionFailed: "Could Not Read App",
         .dropPairHint: "Drop two .app bundles to compare them. You can swap their order in the comparison window.",
+        .saveSnapshot: "Save Release Baseline…", .savingSnapshot: "Saving release baseline…", .openSnapshot: "Open Baseline…",
+        .snapshotSaved: "Release Baseline Saved", .snapshotSaveFailed: "Could Not Save Release Baseline",
+        .snapshotUnreadable: "Could not read the baseline or its format version is unsupported", .snapshotCaptured: "Captured",
         .cmpBundleFiles: "Bundle file differences", .cmpContentUnverified: "File contents unverified",
         .cmpFilterPlaceholder: "Filter differences…",
         .cmpIdentity: "Identity & basics", .cmpSize: "Size & composition", .cmpStructure: "Structure changes",

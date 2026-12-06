@@ -3,7 +3,7 @@ import Foundation
 // MARK: - 子 bundle 扫描
 
 /// 扫描 .app 包内嵌的子 bundle（Frameworks / PlugIns / XPCServices / Helpers / Library/LoginItems）。
-struct SubBundle: Identifiable {
+struct SubBundle: Identifiable, Codable {
     // 用相对路径作 id, 身份稳定 (重渲染/diff 不抖动)
     var id: String { relativePath }
     let kind: Kind
@@ -31,7 +31,7 @@ struct SubBundle: Identifiable {
     let xpcRunLoopType: String?
     let note: String?                // 比如签名失败原因
 
-    enum Kind: String {
+    enum Kind: String, Codable {
         case framework = "Framework"
         case app       = "Helper App"
         case xpc       = "XPC"

@@ -1,8 +1,8 @@
 import Foundation
 import MachO
 
-struct DependencyInfo {
-    struct Entry: Identifiable {
+struct DependencyInfo: Codable {
+    struct Entry: Identifiable, Codable {
         var id: String { path }
         let path: String
         let references: [Reference]
@@ -21,7 +21,7 @@ struct DependencyInfo {
             return .ok
         }
 
-        enum Kind: String {
+        enum Kind: String, Codable {
             case normal, weak, reexport, upward, lazy
 
             init(command: UInt32) {
@@ -35,7 +35,7 @@ struct DependencyInfo {
             }
         }
 
-        enum Status: String {
+        enum Status: String, Codable {
             case system, ok, missing, archMismatch, unverified
 
             var label: L10n.Key {
@@ -50,7 +50,7 @@ struct DependencyInfo {
         }
     }
 
-    struct Reference {
+    struct Reference: Codable {
         let architecture: String
         let kind: Entry.Kind
         let currentVersion: String?
@@ -60,7 +60,7 @@ struct DependencyInfo {
         let matchedRPath: String?
     }
 
-    struct RunPaths {
+    struct RunPaths: Codable {
         let architecture: String
         let paths: [String]
     }
