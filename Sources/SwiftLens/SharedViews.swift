@@ -42,12 +42,17 @@ enum ByteSize {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var compactReportRows = false
+}
+
 /// 单行 键 -> 值 展示，支持长按 / 右键复制。
 /// 超长键名改为「键在上、值在下」，避免在单词中间换行。
 struct RowView: View {
     let key: String
     let value: String
     var warning: String? = nil
+    @Environment(\.compactReportRows) private var compactReportRows
 
     private var isLongKey: Bool { key.count > 32 }
 
@@ -70,7 +75,7 @@ struct RowView: View {
                     Text(key)
                         .font(.system(.body, design: .default))
                         .foregroundStyle(.secondary)
-                        .frame(width: 240, alignment: .leading)
+                        .frame(width: compactReportRows ? 140 : 240, alignment: .leading)
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .help(key)

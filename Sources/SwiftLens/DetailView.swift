@@ -148,6 +148,7 @@ struct DetailView: View {
             }
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         }
+        .environment(\.compactReportRows, appState.twoColumnReport)
     }
 
     // MARK: 搜索
