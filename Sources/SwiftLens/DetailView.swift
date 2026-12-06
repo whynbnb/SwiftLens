@@ -53,45 +53,7 @@ struct DetailView: View {
                     headerSection(proxy: proxy)
                     searchBar
                     if searchQuery.isEmpty {
-                        if appState.showFileTree {
-                            bundleTreeSection
-                        }
-                        basicSection
-                        runtimeSection
-                        architecturesSection
-                            .id(DetailAnchor.architectures)
-                        dependenciesSection
-                        documentTypesSection
-                        urlSchemesSection
-                        privacySection
-                            .id(DetailAnchor.privacy)
-                        privacyManifestsSection
-                        atsSection
-                            .id(DetailAnchor.ats)
-                        quarantineSection
-                            .id(DetailAnchor.quarantine)
-                        xattrsSection
-                        codeSignSection
-                            .id(DetailAnchor.codeSign)
-                        entitlementsSection
-                            .id(DetailAnchor.entitlements)
-                        subBundlesSection
-                            .id(DetailAnchor.subBundles)
-                        launchItemsSection
-                        sparkleSection
-                        appleScriptSiriSection
-                        iCloudSection
-                        notificationsSection
-                        behaviorsSection
-                        localizationSection
-                        iosPortSection
-                        buildMetadataSection
-                        bonjourSection
-                        sizeBreakdownSection
-                        fileSection
-                        plistHealthSection
-                        rawPlistSection
-                        rawCodesignSection
+                        reportSections
                     } else {
                         searchResultsSection
                     }
@@ -103,6 +65,51 @@ struct DetailView: View {
             .onReceive(NotificationCenter.default.publisher(for: .focusSearch)) { _ in
                 searchFocused = true
             }
+        }
+    }
+
+    private var reportSections: some View {
+        let layout = appState.twoColumnReport
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+        return layout {
+            VStack(alignment: .leading, spacing: 16) {
+                if appState.showFileTree { bundleTreeSection }
+                basicSection
+                runtimeSection
+                architecturesSection.id(DetailAnchor.architectures)
+                dependenciesSection
+                documentTypesSection
+                urlSchemesSection
+                privacySection.id(DetailAnchor.privacy)
+                privacyManifestsSection
+                atsSection.id(DetailAnchor.ats)
+                quarantineSection.id(DetailAnchor.quarantine)
+                xattrsSection
+            }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+
+            VStack(alignment: .leading, spacing: 16) {
+                codeSignSection.id(DetailAnchor.codeSign)
+                entitlementsSection.id(DetailAnchor.entitlements)
+                subBundlesSection.id(DetailAnchor.subBundles)
+                launchItemsSection
+                sparkleSection
+                appleScriptSiriSection
+                iCloudSection
+                notificationsSection
+                behaviorsSection
+                localizationSection
+                iosPortSection
+                buildMetadataSection
+                bonjourSection
+                sizeBreakdownSection
+                fileSection
+                plistHealthSection
+                rawPlistSection
+                rawCodesignSection
+            }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         }
     }
 

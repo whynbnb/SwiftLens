@@ -102,6 +102,7 @@ enum L10n {
         case treeCollapseAll
         case treeFileUnit
         case showFileTree
+        case twoColumnReport
         case showFileTreeHint
         case hideFileTree
         case helpTabBadges
@@ -594,6 +595,7 @@ enum L10n {
         .treeExpandCommon: "展开常用", .treeExpandAll: "展开所有",
         .treeCollapseAll: "全部折叠", .treeFileUnit: "个文件",
         .showFileTree: "显示文件树", .hideFileTree: "隐藏文件树",
+        .twoColumnReport: "两列视图",
         .showFileTreeHint: "关闭后主面板不再展示文件树，可随时在「更多」菜单或此处重新开启。",
         .helpTabBadges: "徽章说明", .helpTabStructure: "经典结构",
         .helpStructureIntro: "macOS .app 的标准组成。文件树中带标注的条目与这里一一对应，重要的结构说明也直接显示在树中。",
@@ -909,6 +911,7 @@ enum L10n {
         .treeExpandCommon: "Expand common", .treeExpandAll: "Expand all",
         .treeCollapseAll: "Collapse all", .treeFileUnit: "files",
         .showFileTree: "Show file tree", .hideFileTree: "Hide file tree",
+        .twoColumnReport: "Two-column view",
         .showFileTreeHint: "When off, the file tree is hidden from the main panel; re-enable it here or from the More menu.",
         .helpTabBadges: "Badges", .helpTabStructure: "Bundle Structure",
         .helpStructureIntro: "Standard composition of a macOS .app. Annotated items in the file tree map to these entries, and the important explanations also appear inline in the tree.",

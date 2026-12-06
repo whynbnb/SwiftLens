@@ -109,6 +109,7 @@ struct ContentView: View {
                     }
                     Divider()
                     Toggle(L10n.t(.showFileTree), isOn: $appState.showFileTree)
+                    Toggle(L10n.t(.twoColumnReport), isOn: $appState.twoColumnReport)
                     Divider()
                     Button {
                         openWindow(id: "compare")
