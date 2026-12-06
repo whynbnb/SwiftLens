@@ -189,10 +189,11 @@ enum AppInfoLoader {
     static func loadForComparison(url: URL) -> AppInfo? {
         guard let plistURL = InfoPlistParser.plistURL(at: url),
               let plist = InfoPlistParser.read(at: plistURL) else { return nil }
-        return load(url: url, plistURL: plistURL, plist: plist)
+        return load(url: url, plistURL: plistURL, plist: plist, compareFiles: true)
     }
 
-    private static func load(url: URL, plistURL: URL?, plist: (values: [String: Any], format: String)?) -> AppInfo {
+    private static func load(url: URL, plistURL: URL?, plist: (values: [String: Any], format: String)?,
+                             compareFiles: Bool = false) -> AppInfo {
         let rawPlist = plist?.values ?? [:]
         let rows = InfoPlistParser.flatten(rawPlist)
 
@@ -239,7 +240,7 @@ enum AppInfoLoader {
             }
         }
         // bundle 是目录：一次遍历同时得到总体积、顶级目录构成与限量文件树
-        let treeResult = BundleTreeReader.read(bundleURL: url, executableName: execName)
+        let treeResult = BundleTreeReader.read(bundleURL: url, executableName: execName, compareFiles: compareFiles)
         let fileSize = treeResult.totalSize
         let sizeBreakdown = treeResult.breakdown
 

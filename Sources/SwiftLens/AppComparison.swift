@@ -7,6 +7,7 @@ enum DiffKind {
     case changed
     case added
     case removed
+    case unverified
 }
 
 /// 一行差异：label 为键名，old/new 为两边的值。
@@ -17,7 +18,7 @@ struct DiffItem: Identifiable {
     let newValue: String?
     let kind: DiffKind
 
-    var hasChange: Bool { kind != .unchanged }
+    var hasChange: Bool { kind != .unchanged && kind != .unverified }
 }
 
 struct DiffSection: Identifiable {
@@ -57,8 +58,9 @@ struct AppComparison {
         self.new = new
         self.match = match
         self.sections = sections
-        let total = sections.reduce(0) { $0 + $1.items.count }
-        let changed = sections.reduce(0) { $0 + $1.changedCount }
+        let metadataSections = sections.filter { $0.id != "files" }
+        let total = metadataSections.reduce(0) { $0 + $1.items.count }
+        let changed = metadataSections.reduce(0) { $0 + $1.changedCount }
         let ratio = total == 0 ? 0 : Double(changed) / Double(total)
         self.caution = match.level != .confirmed && ratio > 0.7
     }
@@ -88,6 +90,7 @@ enum AppComparator {
         sections.append(urlSchemeSection(old: old, new: new))
         sections.append(privacySection(old: old, new: new))
         sections.append(launchAgentSection(old: old, new: new))
+        sections.append(fileSection(old: old, new: new))
         return AppComparison(old: old, new: new, match: match, sections: sections)
     }
 
@@ -276,8 +279,8 @@ enum AppComparator {
     }
 
     private static func structureSection(old: AppInfo, new: AppInfo) -> DiffSection {
-        let oldRoles = roles(in: old)
-        let newRoles = roles(in: new)
+        let oldRoles = old.bundleTree.roles
+        let newRoles = new.bundleTree.roles
         var items: [DiffItem] = []
         for role in BundleRole.allCases {
             let o = oldRoles.contains(role)
@@ -439,6 +442,30 @@ enum AppComparator {
         return DiffSection(id: "launchAgents", title: L10n.t(.launchAgents), items: items)
     }
 
+    private static func fileSection(old: AppInfo, new: AppInfo) -> DiffSection {
+        let before = old.bundleTree.comparisonFiles
+        let after = new.bundleTree.comparisonFiles
+        func display(_ file: BundleFileSnapshot) -> String {
+            let size = "\(file.size) \(L10n.t(.bytesUnit))"
+            switch file.kind {
+            case .file(let hash): return "\(size) · \(hash.map { "SHA-256: \($0)" } ?? L10n.t(.cmpContentUnverified))"
+            case .symbolicLink(let target): return target.map { "↗ \($0)" } ?? L10n.t(.cmpContentUnverified)
+            case .other: return "\(size) · \(L10n.t(.cmpContentUnverified))"
+            }
+        }
+        let items = Set(before.keys).union(after.keys).sorted().map { path in
+            let left = before[path]
+            let right = after[path]
+            let oldDisplay = left.map(display)
+            let newDisplay = right.map(display)
+            if let left, let right, left.size == right.size, !left.contentKnown || !right.contentKnown {
+                return DiffItem(id: path, label: path, oldValue: oldDisplay, newValue: newDisplay, kind: .unverified)
+            }
+            return item(label: path, old: oldDisplay, new: newDisplay, equal: left == right)
+        }
+        return DiffSection(id: "files", title: L10n.t(.cmpBundleFiles), items: items)
+    }
+
     // MARK: 辅助
 
     private static func flatSection(id: String, title: String,
@@ -466,16 +493,6 @@ enum AppComparator {
             return "\(human) (\(size) \(L10n.t(.bytesUnit)))"
         }
         return item(label: label, old: old.map(display), new: new.map(display), equal: old == new)
-    }
-
-    private static func roles(in info: AppInfo) -> Set<BundleRole> {
-        var set: Set<BundleRole> = []
-        func walk(_ node: BundleNode) {
-            if let role = node.role { set.insert(role) }
-            for child in node.children { walk(child) }
-        }
-        walk(info.bundleTree.root)
-        return set
     }
 
     private static func docTypeMap(_ types: [[String: Any]]) -> [String: String] {

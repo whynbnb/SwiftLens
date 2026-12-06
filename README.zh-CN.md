@@ -40,9 +40,9 @@
 - **代码签名** —— 仅使用 Security framework：基础检查和严格递归验签覆盖所有架构切片，并报告失败的 `OSStatus`。签名有效性、证书推断的分发渠道、公证状态各自显示；随包票据的存在不等同于验证通过。还可查看证书链、指纹、CDHash、签名标志、可信签名时间戳和指定签名要求，或复制手动验签命令。
 - **Entitlements** —— 解析后的键值列表 + 原始 XML plist，并提供 **复制 Entitlements XML** 按钮；顶部一行高亮 `com.apple.security.app-sandbox`，高风险 entitlement（disable-library-validation、allow-unsigned-executable-memory、DYLD 环境变量、get-task-allow、debugger、JIT、关闭可执行页保护、temporary-exception）会显示警告图标与说明。
 - **内嵌子 bundle** —— 扫描 `Frameworks/`、`EmbeddedFrameworks/`、`SharedFrameworks/`、`SystemFrameworks/`、`PlugIns/`、`XPCServices/`、`Helpers/`、`Extensions/`、`Library/LoginItems/`、`Library/SystemExtensions/`、`Library/LaunchServices/`、`Library/Spotlight/`、`Library/QuickLook/`、`Library/Automator/`，支持 framework 的 `Versions/A/Resources/Info.plist` 布局。每个条目报告 BundleID / 版本 / 签名状态 / 基础与严格验证 / TeamID / 架构 / Runtime Version，并展示 `NSExtensionPointIdentifier` / `NSExtensionPrincipalClass` 与 `XPCService` 类型 / run loop。TeamID 不一致、签名无效、严格验证失败、架构少于主应用时显示警告。
-- **Mach-O 依赖** —— 解析 fat 切片中的 `LC_LOAD_DYLIB` / `LC_LOAD_WEAK_DYLIB` / `LC_REEXPORT_DYLIB` / `LC_LOAD_UPWARD_DYLIB` / `LC_RPATH`，解析 `@rpath` / `@executable_path` / `@loader_path`；`/usr/lib` 与 `/System/Library` 视为 dyld 共享缓存不算缺失；缺失依赖或缺少主应用架构时告警，完整列表可展开。
+- **Mach-O 依赖** —— 按切片读取 dylib 加载命令和 `LC_RPATH`，展示加载类型、当前版本、兼容版本、解析路径及命中的 `RPATH`。系统路径单列为共享缓存候选。
 - **隐私清单与 App Store 收据** —— 扫描主包、子 bundle 与 iOS Wrapper 中的 `PrivacyInfo.xcprivacy`，展示访问的 API 类别与原因码、收集的数据类型、跟踪域名与 `NSPrivacyTracking`；检测 `Contents/_MASReceipt/receipt`。
-- **启动项** —— 列出 `Contents/Library/LaunchAgents` 与 `LaunchDaemons` 中的 plist 及其 `Label`。
+- **启动项** —— 展示包内 LaunchAgents / LaunchDaemons 的 `Label`、`Program`、`ProgramArguments`、`BundleProgram`、`RunAtLoad` 与 `KeepAlive`，并列出声明的特权辅助程序。
 - **Sparkle 自动更新** —— `SUFeedURL`、`SUPublicEDKey`、`SUPublicDSAKeyFile`，以及所有 `SUEnable*` / `SUScheduled*` 开关（秒 ↔ 天自动换算）。
 - **AppleScript / Siri / Intents** —— `NSAppleScriptEnabled`、`OSAScriptingDefinition`、`NSUserActivityTypes`、`INIntentsSupported`、`SFSafariCorrespondingIOSAppBundleIdentifier`。
 - **iCloud** —— `NSUbiquitousContainers` 按容器完整展开（每个容器 ID 作为小节标题，多容器应用不再被合并成 1 项）。
@@ -54,7 +54,7 @@
 - **Bonjour** —— `NSBonjourServices` 原样显示，不再追加 `_…._tcp` 后缀造成重复拼接。
 - **文件信息** —— 递归 bundle 体积、修改 / 创建时间、八进制权限、App Store 收据，以及按 `Contents` 一级目录统计的 **体积构成** 与占比。
 - **Info.plist 健康检查** —— 实际 plist 路径、XML / Binary 格式、缺失必需键、主可执行文件与 `_CodeSignature` 资源检查，并展示 `LSMinimumSystemVersionByArchitecture`。
-- **版本对比窗口** —— `⌘⇧D` 或 `更多 ▸ 版本对比…` 打开独立窗口，选择两个 `.app`（也可直接拖入）。两边分析完成后，会用 Bundle ID、Team ID、签名证书、可执行文件名、应用名与内嵌结构判断是否同一软件——换 Bundle ID 或改名后仍可对比；证据不足时默认不对比，可手动强制对比。差异按基本信息、体积构成、架构、Mach-O 依赖、子 bundle、entitlements、完整 Info.plist、文档类型、URL Scheme、隐私清单与启动项分区展示，支持筛选与「显示未变化项」。
+- **版本对比窗口** —— `⌘⇧D` 或「更多 ▸ 版本对比…」打开独立窗口，选择或拖入两个 `.app`。综合 Bundle ID、签名身份、名称和内嵌结构判断，证据不足时可手动继续。支持精确字节数、保留类型的 plist 与 entitlements、按架构的依赖、隐私声明、启动项，以及按相对路径的文件对比；SHA-256 可识别同大小的文件内容变化。
 - **文件树** —— 可展开的 bundle 文件树，目录体积递归汇总，经典目录优先排序，标准路径带角色徽章和 ⓘ 悬浮说明。可在 `更多 ▸ 显示文件树` 或设置中隐藏，并记住选择。超大 bundle 的可见树最多 4,000 个节点，体积统计仍为完整值。
 - **经典结构帮助标签页** —— `帮助 ▸ 经典结构` 按「容器与代码 / 签名与元数据 / 资源与隐私」三组解释每个标准条目：`Contents/Info.plist`、`MacOS/<CFBundleExecutable>`、`Resources`、`Frameworks`、`SharedFrameworks`、`PlugIns`、`XPCServices`、`Library`、`_CodeSignature/CodeResources`、`PkgInfo`、`embedded.provisionprofile`、`PrivacyInfo.xcprivacy`、`*.lproj`、`Assets.car`、`*.icns`、`_MASReceipt/receipt` 以及 iOS 的 `Wrapper/` 布局。
 - **原始 `Info.plist`**（扁平化全键值）与 **合成的 `codesign -dvvv` 输出**，便于调试。plist 中 `Bool` 值正确显示为 `YES` / `NO`，而不再是 `1` / `0`。

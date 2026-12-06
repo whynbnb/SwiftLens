@@ -264,7 +264,7 @@ struct CompareView: View {
     }
 
     private func visibleItems(_ section: DiffSection) -> [DiffItem] {
-        var items = showUnchanged ? section.items : section.items.filter(\.hasChange)
+        var items = showUnchanged ? section.items : section.items.filter { $0.kind != .unchanged }
         let query = filter.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !query.isEmpty else { return items }
         items = items.filter { item in
@@ -512,7 +512,7 @@ private struct DiffSectionCard: View {
             .buttonStyle(.plain)
 
             if isExpanded {
-                let rows = VStack(alignment: .leading, spacing: 2) {
+                let rows = LazyVStack(alignment: .leading, spacing: 2) {
                     ForEach(items) { item in
                         DiffRowView(item: item)
                     }
@@ -577,6 +577,7 @@ private struct DiffRowView: View {
         case .changed:  return .red.opacity(0.85)
         case .added:    return .secondary.opacity(0.5)
         case .unchanged: return .secondary
+        case .unverified: return .secondary
         }
     }
 
@@ -586,6 +587,7 @@ private struct DiffRowView: View {
         case .changed:  return .green
         case .removed:  return .secondary.opacity(0.5)
         case .unchanged: return .secondary
+        case .unverified: return .secondary
         }
     }
 
@@ -595,6 +597,7 @@ private struct DiffRowView: View {
         case .removed:  return "minus.circle.fill"
         case .changed:  return "pencil.circle.fill"
         case .unchanged: return "equal.circle"
+        case .unverified: return "questionmark.circle"
         }
     }
 
@@ -604,6 +607,7 @@ private struct DiffRowView: View {
         case .removed:  return .red
         case .changed:  return .orange
         case .unchanged: return .secondary.opacity(0.6)
+        case .unverified: return .orange
         }
     }
 
@@ -613,6 +617,7 @@ private struct DiffRowView: View {
         case .removed:  return .red.opacity(0.06)
         case .changed:  return .orange.opacity(0.05)
         case .unchanged: return .clear
+        case .unverified: return .orange.opacity(0.05)
         }
     }
 }

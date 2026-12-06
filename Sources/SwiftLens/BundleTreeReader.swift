@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 // MARK: - 经典结构角色
 
@@ -166,6 +167,27 @@ struct BundleTree {
     let totalFiles: Int
     /// 节点数超过上限时为 true（体积统计仍是完整的）。
     let isTruncated: Bool
+    let comparisonFiles: [String: BundleFileSnapshot]
+    let roles: Set<BundleRole>
+}
+
+struct BundleFileSnapshot: Equatable {
+    let size: UInt64
+    let kind: Kind
+
+    enum Kind: Equatable {
+        case file(hash: String?)
+        case symbolicLink(target: String?)
+        case other
+    }
+
+    var contentKnown: Bool {
+        switch kind {
+        case .file(let hash): hash != nil
+        case .symbolicLink(let target): target != nil
+        case .other: false
+        }
+    }
 }
 
 /// 一次遍历同时得到：完整体积 / 顶级目录构成 / 限量的可视化文件树。
@@ -185,7 +207,7 @@ enum BundleTreeReader {
         let componentURLs: [URL]
     }
 
-    static func read(bundleURL: URL, executableName: String?) -> Result {
+    static func read(bundleURL: URL, executableName: String?, compareFiles: Bool = false) -> Result {
         let fm = FileManager.default
         let rootPath = bundleURL.path
 
@@ -197,20 +219,26 @@ enum BundleTreeReader {
         var dirFiles: [String: Int] = [:]
         var privacyManifestURLs: [URL] = []
         var componentURLs: [URL] = []
+        var comparisonFiles: [String: BundleFileSnapshot] = [:]
+        var roles: Set<BundleRole> = [.bundleRoot]
         let componentExtensions: Set<String> = ["app", "appex", "xpc", "framework", "plugin", "bundle", "kext", "systemextension", "dext", "qlgenerator", "mdimporter", "action"]
         let componentDirectories: Set<String> = ["Frameworks", "EmbeddedFrameworks", "SharedFrameworks", "SystemFrameworks", "PlugIns", "XPCServices", "Helpers", "Extensions", "LoginItems", "SystemExtensions", "LaunchServices", "Spotlight", "QuickLook", "Automator"]
 
+        let resourceKeys: Set<URLResourceKey> = [.fileSizeKey, .isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey]
         if let enumerator = fm.enumerator(
             at: bundleURL,
-            includingPropertiesForKeys: [.fileSizeKey, .isDirectoryKey],
+            includingPropertiesForKeys: Array(resourceKeys),
             options: []
         ) {
             for case let fileURL as URL in enumerator {
-                let values = try? fileURL.resourceValues(forKeys: [.fileSizeKey, .isDirectoryKey])
-                let isDirectory = values?.isDirectory ?? false
+                let values = try? fileURL.resourceValues(forKeys: resourceKeys)
+                let isLink = values?.isSymbolicLink == true
+                let isDirectory = values?.isDirectory == true && !isLink
                 let path = fileURL.path
                 guard path.hasPrefix(rootPath + "/") else { continue }
                 let rel = String(path.dropFirst(rootPath.count + 1))
+                if let role = roleFor(rel: rel, name: fileURL.lastPathComponent, isDirectory: isDirectory,
+                                      executableName: executableName) { roles.insert(role) }
                 let parent = fileURL.deletingLastPathComponent().lastPathComponent
                 if (isDirectory && (componentExtensions.contains(fileURL.pathExtension.lowercased()) || componentDirectories.contains(parent)))
                     || (!isDirectory && ["Helpers", "LaunchServices", "LoginItems"].contains(parent)) {
@@ -224,6 +252,17 @@ enum BundleTreeReader {
                 }
 
                 let size = UInt64(max(0, values?.fileSize ?? 0))
+                if compareFiles {
+                    let kind: BundleFileSnapshot.Kind
+                    if isLink {
+                        kind = .symbolicLink(target: try? fm.destinationOfSymbolicLink(atPath: path))
+                    } else if values?.isRegularFile == true {
+                        kind = .file(hash: contentHash(at: fileURL))
+                    } else {
+                        kind = .other
+                    }
+                    comparisonFiles[rel] = BundleFileSnapshot(size: size, kind: kind)
+                }
                 if fileURL.lastPathComponent == "PrivacyInfo.xcprivacy" { privacyManifestURLs.append(fileURL) }
                 totalSize += size
                 totalFiles += 1
@@ -346,7 +385,9 @@ enum BundleTreeReader {
         let shownFiles = root.fileCount
         let tree = BundleTree(root: root,
                               totalFiles: totalFiles > 0 ? totalFiles : shownFiles,
-                              isTruncated: truncated)
+                              isTruncated: truncated,
+                              comparisonFiles: comparisonFiles,
+                              roles: roles)
 
         let breakdownItems = breakdown
             .map { SizeBreakdownItem(name: $0.key, size: $0.value) }
@@ -354,6 +395,20 @@ enum BundleTreeReader {
 
         return Result(tree: tree, totalSize: totalSize, breakdown: breakdownItems,
                       privacyManifestURLs: privacyManifestURLs, directorySizes: dirSize, componentURLs: componentURLs)
+    }
+
+    private static func contentHash(at url: URL) -> String? {
+        guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? file.close() }
+        do {
+            var hash = SHA256()
+            while let chunk = try file.read(upToCount: 1_048_576), !chunk.isEmpty {
+                hash.update(data: chunk)
+            }
+            return hash.finalize().map { String(format: "%02x", $0) }.joined()
+        } catch {
+            return nil
+        }
     }
 
     // MARK: 角色判定
