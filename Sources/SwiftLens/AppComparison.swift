@@ -256,11 +256,14 @@ enum AppComparator {
                          old.codeSign.strictValidity.strictName, new.codeSign.strictValidity.strictName))
         items.append(row(L10n.t(.notarization),
                          old.codeSign.notarization.localizedName, new.codeSign.notarization.localizedName))
-        items.append(row(L10n.t(.cmpSandbox), yesNo(old.isSandboxed), yesNo(new.isSandboxed)))
+        items.append(row(L10n.t(.distribution),
+                         old.codeSign.distribution.localizedName, new.codeSign.distribution.localizedName))
+        items.append(row(L10n.t(.stapledTicket), old.codeSign.hasStapledTicket.map(yesNo), new.codeSign.hasStapledTicket.map(yesNo)))
+        items.append(row(L10n.t(.cmpSandbox), old.isSandboxed.map(yesNo), new.isSandboxed.map(yesNo)))
         items.append(row(L10n.t(.hardenedRuntime),
                          yesNo(old.codeSign.hasHardenedRuntime), yesNo(new.codeSign.hasHardenedRuntime)))
         items.append(row(L10n.t(.libraryValidation),
-                         yesNo(old.codeSign.hasLibraryValidation), yesNo(new.codeSign.hasLibraryValidation)))
+                         old.codeSign.hasLibraryValidation.map(yesNo), new.codeSign.hasLibraryValidation.map(yesNo)))
         items.append(row(L10n.t(.masReceipt), yesNo(old.hasMASReceipt), yesNo(new.hasMASReceipt)))
         return DiffSection(id: "identity", title: L10n.t(.cmpIdentity), items: items)
     }

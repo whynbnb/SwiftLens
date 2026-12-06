@@ -40,33 +40,43 @@ struct CodeSignInfo {
             }
         }
     }
-    enum Notarization: String {
-        case notarized      = "notarized"
+    enum Distribution: String {
         case devID          = "developer-id"
         case macAppStore    = "mac-app-store"
         case iosAppStore    = "ios-app-store"
         case appleSystem    = "apple-system"
-        case notNotarized   = "not-notarized"
         case unknown        = "unknown"
         var localizedName: String {
             switch self {
-            case .notarized:    return L10n.t(.nNotarized)
             case .devID:        return L10n.t(.nDevID)
             case .macAppStore:  return L10n.t(.nMAS)
             case .iosAppStore:  return L10n.t(.nIOSStore)
             case .appleSystem:  return L10n.t(.nAppleSystem)
-            case .notNotarized: return L10n.t(.nNotNotarized)
             case .unknown:      return L10n.t(.nUnknown)
             }
         }
     }
 
+    enum Notarization: String {
+        case unverified
+        case notApplicable = "not-applicable"
+
+        var localizedName: String {
+            L10n.t(self == .unverified ? .nUnverified : .nNotApplicable)
+        }
+    }
+
     let state: SignedState
     let validity: Validity
-    /// 严格验证结果：在基础验证之上额外校验资源封印 (CodeResources) 与嵌套代码。
-    /// 未签名 / 非 code 对象时为 .untested。
     let strictValidity: Validity
+    let basicStatus: OSStatus?
+    let strictStatus: OSStatus?
+    let distribution: Distribution
     let notarization: Notarization
+    let hasStapledTicket: Bool?
+    let secureTimestamp: Date?
+    let designatedRequirement: String?
+    let inspectionStatus: OSStatus?
 
     /// 证书链详情（subject / issuer / 有效期 / SHA-256 指纹）
     struct CertificateInfo: Identifiable {
@@ -120,15 +130,19 @@ struct CodeSignInfo {
         runtimeVersion != nil || decodedFlags.contains("runtime")
     }
 
-    /// 是否启用 Library Validation
-    var hasLibraryValidation: Bool {
-        decodedFlags.contains("library-validation")
+    /// 签名显式要求 Library Validation；Hardened Runtime 的默认策略另算。
+    var hasLibraryValidation: Bool? {
+        guard flags != nil else { return nil }
+        if let disabled = entitlements?["com.apple.security.cs.disable-library-validation"] as? Bool, disabled {
+            return false
+        }
+        return decodedFlags.contains("library-validation") || hasHardenedRuntime
     }
 }
 
 enum CodeSignReader {
 
-    static func read(for bundleURL: URL) -> CodeSignInfo {
+    static func read(for bundleURL: URL, isWrappedIOSApp: Bool = false) -> CodeSignInfo {
         // 1. 创建 SecStaticCode 引用 (即使未签名也成功)
         var staticCode: SecStaticCode?
         let createStatus = SecStaticCodeCreateWithPath(
@@ -137,7 +151,7 @@ enum CodeSignReader {
             &staticCode
         )
         guard createStatus == errSecSuccess, let code = staticCode else {
-            return makeUnsigned(error: "\(L10n.t(.errSecStaticCode)): status=\(createStatus)")
+            return makeUnavailable(status: createStatus)
         }
 
         // 2. 取签名信息字典 (kSecCSSigningInformation 即可, 已包含 entitlements-dict)
@@ -148,12 +162,7 @@ enum CodeSignReader {
             &infoDict
         )
         guard signStatus == errSecSuccess, let dict = infoDict as? [String: Any] else {
-            // SecCodeCopySigningInformation 对未签名 code 返回 errSecCSUnsigned
-            if signStatus == errSecCSUnsigned {
-                return makeUnsigned(error: nil)
-            }
-            // 其它错误: 视作未签名
-            return makeUnsigned(error: "\(L10n.t(.errSecCodeCopySign)): status=\(signStatus)")
+            return makeUnavailable(status: signStatus)
         }
 
         // 3. 提取字段 (dict 键名来自 SecCode.h, 部分常量未导出到 Swift)
@@ -178,13 +187,16 @@ enum CodeSignReader {
             || dict["flags"] != nil
             || !certs.isEmpty
         guard hasSignatureData else {
-            return makeUnsigned(error: nil)
+            return makeUnavailable(status: errSecCSUnsigned)
         }
 
         // 4. CDHash → hex
         // codesign 的 "CDHash=" 显示的是 sha256 truncated (前 20 字节),
         // 没有 sha256 时回退到 sha1, 再没有就用 cdhashes 数组最后一个
         let cdHash: String? = {
+            if let chosen = dict[kSecCodeInfoUnique as String] as? Data {
+                return chosen.map { String(format: "%02x", $0) }.joined()
+            }
             if let full = cdHashFullData_sha256, full.count >= 20 {
                 return Data(full.prefix(20)).map { String(format: "%02x", $0) }.joined()
             }
@@ -277,24 +289,26 @@ enum CodeSignReader {
             return nil
         }()
 
-        // 10. 有效性验证
-        let validity = checkValidity(code: code)
-        // 10.1 严格验证 (资源封印 / 嵌套代码); 未签名时无从校验
-        let computedStrictValidity: CodeSignInfo.Validity =
-            (state == .signed || state == .adhoc)
-                ? checkStrictValidity(code: code)
-                : .untested
+        let basicStatus = validationStatus(code: code, strict: false)
+        let strictStatus = validationStatus(code: code, strict: true)
+        let validity = validity(for: basicStatus)
+        let distribution = distribution(state: state, authorities: authorities)
+        let strictValidity: CodeSignInfo.Validity = isWrappedIOSApp && distribution == .iosAppStore
+            && (strictStatus == errSecCSWeakResourceEnvelope || strictStatus == errSecCSWeakResourceRules)
+            ? .untested : Self.validity(for: strictStatus)
+        let notarization: CodeSignInfo.Notarization = state == .adhoc || distribution == .macAppStore
+            || distribution == .iosAppStore || distribution == .appleSystem ? .notApplicable : .unverified
 
-        // 11. 公证/分发渠道检测 (沙盒下用 Security 框架 strict 验证替代 spctl)
-        let notarization = checkNotarization(
-            state: state,
-            strictValidity: computedStrictValidity,
-            authorities: authorities
-        )
-        // iOS App Store 应用通常是 Wrapper/<x>.app 包装布局, 不是标准 macOS bundle,
-        // strict 验证会因旧式资源封装 (obsolete envelope) 报错, 不代表签名损坏。
-        let strictValidity: CodeSignInfo.Validity =
-            notarization == .iosAppStore ? .untested : computedStrictValidity
+        var contentInfo: CFDictionary?
+        let contentStatus = SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSContentInformation), &contentInfo)
+        let hasStapledTicket: Bool? = contentStatus == errSecSuccess
+            ? (contentInfo as? [String: Any])?[kSecCodeInfoStapledNotarizationTicket as String] is Data
+            : nil
+        var requirement: SecRequirement?
+        var requirementText: CFString?
+        if SecCodeCopyDesignatedRequirement(code, [], &requirement) == errSecSuccess, let requirement {
+            _ = SecRequirementCopyString(requirement, [], &requirementText)
+        }
 
         // 12. 补充字段: 签名时间 / 总签名数 / 选中签名 / 已签 Info.plist 项数
         let signingTime: String? = {
@@ -355,7 +369,14 @@ enum CodeSignReader {
             state: state,
             validity: validity,
             strictValidity: strictValidity,
+            basicStatus: basicStatus,
+            strictStatus: strictStatus,
+            distribution: distribution,
             notarization: notarization,
+            hasStapledTicket: hasStapledTicket,
+            secureTimestamp: dict[kSecCodeInfoTimestamp as String] as? Date,
+            designatedRequirement: requirementText as String?,
+            inspectionStatus: nil,
             detailRaw: detailRaw,
             identifier: identifier,
             teamIdentifier: teamIdentifier,
@@ -445,15 +466,12 @@ enum CodeSignReader {
         }
     }
 
-    /// 解码 CodeDirectory flags 位字段为可读字符串数组。
-    /// 标注基于实际 codesign 工具在本机 (macOS 26) 的输出, 与旧 xnu/cs_common.h 的命名已不同
-    /// (例如 0x2000 旧称 CS_KILL, codesign 现称 "library-validation"; 0x10000 旧称 CS_ENFORCEMENT,
-    /// codesign 现称 "runtime" 即 Hardened Runtime)。
+    /// 解码磁盘上的 CodeDirectory 标志，区别于运行进程的动态状态。
     private static func decodeFlags(_ raw: UInt32) -> [String] {
         if raw == 0 { return [] }
         // 位 -> 名称 (按 codesign 工具实际输出顺序排列)
         let knownBits: [(UInt32, String)] = [
-            (0x00000001, "valid"),
+            (0x00000001, "host"),
             (0x00000002, "adhoc"),
             (0x00000004, "get-task-allow"),
             (0x00000008, "installer"),
@@ -461,12 +479,11 @@ enum CodeSignReader {
             (0x00000200, "kill"),
             (0x00000400, "expires"),
             (0x00000800, "restrict"),
-            (0x00001000, "hard"),                 // 注意: 与 0x100 同名, 需视 codesign 实际输出取舍
+            (0x00001000, "enforcement"),
             (0x00002000, "library-validation"),
             (0x00004000, "check-expires"),
-            (0x00008000, "restrict"),             // 同名: 见上
-            (0x00010000, "runtime"),              // Hardened Runtime (CS_ENFORCEMENT)
-            (0x00020000, "linker-signed"),        // CS_REQUIRE_LV 旧名, codesign 现称 linker-signed
+            (0x00010000, "runtime"),
+            (0x00020000, "linker-signed"),
             (0x00040000, "entitlements-validated")
         ]
         var out: [String] = []
@@ -488,68 +505,53 @@ enum CodeSignReader {
     /// 有效性验证: SecStaticCodeCheckValidity
     /// 附加 kSecCSCheckAllArchitectures, 对 fat 二进制所有切片(arm64/x86_64)都做校验,
     /// 而非仅校验当前主机架构切片。
-    private static func checkValidity(code: SecStaticCode) -> CodeSignInfo.Validity {
-        let flags = SecCSFlags(rawValue: kSecCSBasicValidateOnly | kSecCSCheckAllArchitectures)
-        let status = SecStaticCodeCheckValidity(code, flags, nil)
-        return status == errSecSuccess ? .valid : .invalid
+    static func validationStatus(code: SecStaticCode, strict: Bool) -> OSStatus {
+        let validation = strict ? kSecCSStrictValidate | kSecCSCheckNestedCode : kSecCSBasicValidateOnly
+        return SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: validation | kSecCSCheckAllArchitectures), nil)
     }
 
     /// 严格验证: 在基础验证之上校验资源封印 (CodeResources)、嵌套代码等。
     /// 资源被篡改/缺失时会失败 (基础验证仍可能通过)。
-    private static func checkStrictValidity(code: SecStaticCode) -> CodeSignInfo.Validity {
-        let flags = SecCSFlags(rawValue: kSecCSStrictValidate | kSecCSCheckAllArchitectures)
-        let status = SecStaticCodeCheckValidity(code, flags, nil)
-        return status == errSecSuccess ? .valid : .invalid
-    }
-
-    /// 公证/分发渠道检测 (沙盒下启发式):
-    /// - macOS Software Signing 证书 → Apple 系统签名 (系统自带应用)
-    /// - Apple Mac OS Application Signing 证书 → Mac App Store 分发
-    /// - Apple iPhone OS Application Signing 证书 → iOS App Store 分发
-    /// - Developer ID Application 证书 + strict 验证通过 → 已公证 (Gatekeeper 通过)
-    /// - Developer ID Application 证书 + strict 验证失败 → Developer ID 签名 (签名可能有损)
-    /// - 其它 → 未公证
-    private static func checkNotarization(
-        state: CodeSignInfo.SignedState,
-        strictValidity: CodeSignInfo.Validity,
-        authorities: [String]
-    ) -> CodeSignInfo.Notarization {
-        switch state {
-        case .adhoc, .unsigned, .unknown:
-            return .notNotarized
-        case .signed:
-            // Apple 系统签名 (macOS Software Signing) → 系统自带应用
-            if authorities.contains(where: { $0.contains("macOS Software Signing") }) {
-                return .appleSystem
-            }
-            // Mac App Store 应用 (Apple Mac OS Application Signing 证书)
-            if authorities.contains(where: { $0.contains("Apple Mac OS Application Signing") }) {
-                return .macAppStore
-            }
-            // iOS App Store 应用 (Apple iPhone OS Application Signing 证书)
-            if authorities.contains(where: { $0.contains("Apple iPhone OS Application Signing") }) {
-                return .iosAppStore
-            }
-            // Developer ID 应用: 用 strict 验证判断是否真正通过 Gatekeeper
-            let hasDevID = authorities.contains { $0.contains("Developer ID Application") }
-            if hasDevID {
-                // strict 验证会检查 sealed resources / bundle format 等,
-                // basic 验证只检查签名结构, 可能放过签名损坏的应用
-                return strictValidity == .valid ? .notarized : .devID
-            }
-            // 其它 → 未公证
-            return .notNotarized
+    static func validity(for status: OSStatus) -> CodeSignInfo.Validity {
+        switch status {
+        case errSecSuccess: return .valid
+        case errSecIO, errSecAuthFailed, errSecNotAvailable, errSecInteractionNotAllowed,
+             errSecCSReqUnsupported, errSecCSStaticCodeNotFound: return .untested
+        default: return .invalid
         }
     }
 
-    /// 构造未签名 CodeSignInfo
-    private static func makeUnsigned(error: String?) -> CodeSignInfo {
+    private static func distribution(state: CodeSignInfo.SignedState,
+                                     authorities: [String]) -> CodeSignInfo.Distribution {
+        guard state == .signed, let leaf = authorities.first else { return .unknown }
+        if leaf == "macOS Software Signing" { return .appleSystem }
+        if leaf == "Apple Mac OS Application Signing" { return .macAppStore }
+        if leaf == "Apple iPhone OS Application Signing" { return .iosAppStore }
+        if leaf.hasPrefix("Developer ID Application:") { return .devID }
+        return .unknown
+    }
+
+    static func statusDescription(_ status: OSStatus) -> String {
+        let message = SecCopyErrorMessageString(status, nil) as String?
+        return message.map { "OSStatus \(status): \($0)" } ?? "OSStatus \(status)"
+    }
+
+    private static func makeUnavailable(status: OSStatus) -> CodeSignInfo {
+        let unsigned = status == errSecCSUnsigned
+        let error = unsigned ? nil : statusDescription(status)
         return CodeSignInfo(
-            state: .unsigned,
+            state: unsigned ? .unsigned : .unknown,
             validity: .untested,
             strictValidity: .untested,
-            notarization: .notNotarized,
-            detailRaw: "\(L10n.t(.unsignedDetail))\n\(error ?? "")",
+            basicStatus: nil,
+            strictStatus: nil,
+            distribution: .unknown,
+            notarization: unsigned ? .notApplicable : .unverified,
+            hasStapledTicket: nil,
+            secureTimestamp: nil,
+            designatedRequirement: nil,
+            inspectionStatus: unsigned ? nil : status,
+            detailRaw: error ?? L10n.t(.unsignedDetail),
             identifier: nil,
             teamIdentifier: nil,
             authorities: [],

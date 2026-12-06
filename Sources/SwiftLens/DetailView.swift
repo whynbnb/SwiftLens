@@ -292,8 +292,9 @@ struct DetailView: View {
                 Button {
                     withAnimation { proxy.scrollTo(DetailAnchor.codeSign, anchor: .top) }
                 } label: {
-                    Badge(text: info.codeSign.notarization.localizedName,
-                          color: notarizationColor(info.codeSign.notarization))
+                    Badge(text: info.codeSign.distribution == .unknown
+                          ? info.codeSign.notarization.localizedName : info.codeSign.distribution.localizedName,
+                          color: distributionColor(info.codeSign.distribution))
                 }
                 .buttonStyle(.plain)
                 .help(L10n.t(.goCodeSignSection))
@@ -305,8 +306,9 @@ struct DetailView: View {
                 Button {
                     withAnimation { proxy.scrollTo(DetailAnchor.entitlements, anchor: .top) }
                 } label: {
-                    Badge(text: L10n.t(info.isSandboxed ? .badgeSandboxed : .badgeNoSandbox),
-                          color: info.isSandboxed ? .green : .orange)
+                    Badge(text: info.isSandboxed.map { L10n.t($0 ? .badgeSandboxed : .badgeNoSandbox) }
+                          ?? L10n.t(.sandboxUnknown),
+                          color: info.isSandboxed.map { $0 ? .green : .orange } ?? .gray)
                 }
                 .buttonStyle(.plain)
                 .help(L10n.t(.goEntitlementsSection))
@@ -777,7 +779,7 @@ struct DetailView: View {
 
                 HStack {
                     Button {
-                        copyToPasteboard("xattr -d com.apple.quarantine \"\(info.bundleURL.path)\"")
+                        copyToPasteboard("xattr -d com.apple.quarantine \(shellQuotedPath)")
                     } label: {
                         Label(L10n.t(.copyRemoveCmd), systemImage: "doc.on.doc")
                     }
@@ -803,7 +805,14 @@ struct DetailView: View {
             RowView(key: L10n.t(.signState), value: cs.state.localizedName)
             RowView(key: L10n.t(.validity), value: cs.validity.localizedName)
             RowView(key: L10n.t(.strictValidation), value: cs.strictValidity.strictName)
+            RowView(key: L10n.t(.distribution), value: cs.distribution.localizedName)
             RowView(key: L10n.t(.notarization), value: cs.notarization.localizedName)
+            RowView(key: L10n.t(.stapledTicket), value: cs.hasStapledTicket.map(bool) ?? L10n.t(.nUnknown))
+            ForEach([(L10n.Key.validity, cs.basicStatus), (.strictValidation, cs.strictStatus), (.signState, cs.inspectionStatus)], id: \.0) { label, status in
+                if let status, status != 0 {
+                    RowView(key: L10n.t(label), value: CodeSignReader.statusDescription(status))
+                }
+            }
 
             Divider().padding(.vertical, 2)
             Text(L10n.t(.consistencyCheck))
@@ -823,20 +832,20 @@ struct DetailView: View {
                     value: cs.hasHardenedRuntime ? "YES" : "NO",
                     warning: cs.hasHardenedRuntime ? nil : L10n.t(.warnNoHardenedRuntime))
             RowView(key: L10n.t(.libraryValidation),
-                    value: cs.hasLibraryValidation ? "YES" : "NO",
-                    warning: cs.hasLibraryValidation ? nil : L10n.t(.warnNoLibraryValidation))
+                     value: cs.hasLibraryValidation.map(bool) ?? L10n.t(.nUnknown),
+                     warning: cs.hasLibraryValidation == false ? L10n.t(.warnNoLibraryValidation) : nil)
 
             // 手动验证命令 — 沙盒内无法调用 spctl/codesign, 提供复制命令让用户在终端运行
             HStack(spacing: 10) {
                 Button {
-                    copyToPasteboard("codesign -dvvv --strict --deep \"\(info.bundleURL.path)\"")
+                    copyToPasteboard("codesign --verify --verbose=3 --strict --deep \(shellQuotedPath)")
                 } label: {
                     Label(L10n.t(.copyCodesignCmd), systemImage: "doc.on.doc")
                 }
                 .buttonStyle(.bordered)
 
                 Button {
-                    copyToPasteboard("spctl --assess -vvv \"\(info.bundleURL.path)\"")
+                    copyToPasteboard("spctl --assess -vvv \(shellQuotedPath)")
                 } label: {
                     Label(L10n.t(.copySpctlCmd), systemImage: "doc.on.doc")
                 }
@@ -870,6 +879,8 @@ struct DetailView: View {
             if let v = cs.hashType { RowView(key: "Hash type", value: v) }
             if let v = cs.hashChoices { RowView(key: "Hash choices", value: v) }
             if let v = cs.signingTime { RowView(key: "Signing Time", value: v) }
+            if let v = cs.secureTimestamp { RowView(key: L10n.t(.secureTimestamp), value: iso(v)) }
+            if let v = cs.designatedRequirement { RowView(key: L10n.t(.designatedRequirement), value: v) }
             if let v = cs.totalSignatures { RowView(key: "Total signatures", value: v) }
             if let v = cs.chosenSignature { RowView(key: "Chosen signature", value: v) }
             if let v = cs.infoPlistEntries { RowView(key: "Info.plist entries", value: v) }
@@ -950,7 +961,7 @@ struct DetailView: View {
                            subtitle: cs.entitlements == nil ? "—" : "\(cs.entitlements!.count)") {
             // 顶部明确显示沙盒状态
             RowView(key: "App Sandbox",
-                    value: info.isSandboxed ? L10n.t(.sandboxEnabled) : L10n.t(.sandboxDisabled))
+                     value: info.sandboxDescription)
             if let raw = cs.entitlementsRaw, !raw.isEmpty {
                 HStack {
                     Button {
@@ -1543,14 +1554,16 @@ struct DetailView: View {
         }
     }
 
-    private func notarizationColor(_ n: CodeSignInfo.Notarization) -> Color {
-        switch n {
-        case .notarized:    return .green
+    private var shellQuotedPath: String {
+        "'" + info.bundleURL.path.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    private func distributionColor(_ distribution: CodeSignInfo.Distribution) -> Color {
+        switch distribution {
         case .devID:        return .orange
         case .macAppStore:  return .blue
         case .iosAppStore:  return .pink
         case .appleSystem:  return .teal
-        case .notNotarized: return .gray
         case .unknown:      return .gray
         }
     }

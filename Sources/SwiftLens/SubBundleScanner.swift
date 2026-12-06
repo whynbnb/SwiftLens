@@ -271,12 +271,8 @@ enum SubBundleScanner {
         let runtime: String? = isRuntime ? "Hardened Runtime" : nil
         let team = dict["teamid"] as? String
 
-        let basicFlags = SecCSFlags(rawValue: kSecCSBasicValidateOnly | kSecCSCheckAllArchitectures)
-        let validity: CodeSignInfo.Validity =
-            SecStaticCodeCheckValidity(code, basicFlags, nil) == errSecSuccess ? .valid : .invalid
-        let strictFlags = SecCSFlags(rawValue: kSecCSStrictValidate | kSecCSCheckAllArchitectures)
-        let strictValidity: CodeSignInfo.Validity =
-            SecStaticCodeCheckValidity(code, strictFlags, nil) == errSecSuccess ? .valid : .invalid
+        let validity = CodeSignReader.validity(for: CodeSignReader.validationStatus(code: code, strict: false))
+        let strictValidity = CodeSignReader.validity(for: CodeSignReader.validationStatus(code: code, strict: true))
         return SignResult(state: state, signatureType: sigType, runtimeVersion: runtime,
                           teamIdentifier: team, validity: validity, strictValidity: strictValidity)
     }

@@ -406,7 +406,8 @@ enum AppInfoLoader {
             infoPlistHealth: infoPlistHealth,
             quarantine: QuarantineReader.read(for: url),
             extendedXattrs: extendedXattrs,
-            codeSign: CodeSignReader.read(for: url),
+            codeSign: CodeSignReader.read(for: url, isWrappedIOSApp: plistURL?.deletingLastPathComponent()
+                .deletingLastPathComponent().lastPathComponent == "Wrapper"),
             architectures: architectures,
             dependencies: dependencies,
             subBundles: subResult.subBundles,
@@ -507,19 +508,17 @@ extension AppInfo {
     /// 是否启用了 App Sandbox：
     /// - entitlements 中含 `com.apple.security.app-sandbox = true`
     /// - 或为 iOS 应用 (通过 iPhone OS Application Signing 证书判定, iOS 应用天然沙盒)
-    var isSandboxed: Bool {
-        guard let ent = codeSign.entitlements else {
-            // iOS 应用: 无 entitlements 时, 通过签名状态判定
-            return codeSign.notarization == .iosAppStore
-        }
-        if let v = ent["com.apple.security.app-sandbox"] as? Bool { return v }
-        // 部分签名工具输出该键为字符串 "true" / "1"
-        if let s = ent["com.apple.security.app-sandbox"] as? String {
-            return s.lowercased() == "true" || s == "1"
-        }
-        // iOS 应用: 即使无显式 app-sandbox entitlement, 也是沙盒的
-        if codeSign.notarization == .iosAppStore { return true }
-        return false
+    var isSandboxed: Bool? {
+        if codeSign.distribution == .iosAppStore { return true }
+        if codeSign.state == .unknown { return nil }
+        guard let value = codeSign.entitlements?["com.apple.security.app-sandbox"] else { return false }
+        guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return nil }
+        return number.boolValue
+    }
+
+    var sandboxDescription: String {
+        guard let isSandboxed else { return L10n.t(.nUnknown) }
+        return L10n.t(isSandboxed ? .sandboxEnabled : .sandboxDisabled)
     }
 }
 
@@ -583,9 +582,17 @@ extension AppInfo {
         lines.append("\(L10n.t(.cliDocTypes)): \(documentTypes.count) \(L10n.t(.cliPlistKeys))")
 
         // 签名
-        lines.append("\(L10n.t(.cliSign)): \(cs.state.localizedName) — \(cs.validity.localizedName) — \(cs.notarization.localizedName)")
+        lines.append("\(L10n.t(.cliSign)): \(cs.state.localizedName) — \(cs.validity.localizedName)")
+        lines.append("  \(L10n.t(.distribution)): \(cs.distribution.localizedName)")
+        lines.append("  \(L10n.t(.notarization)): \(cs.notarization.localizedName)")
         lines.append("  \(L10n.t(.strictValidation)): \(cs.strictValidity.strictName)")
-        lines.append("\(L10n.t(.cliSandbox)): \(isSandboxed ? L10n.t(.cliSandboxYes) : L10n.t(.cliSandboxNo))")
+        for (label, status) in [(L10n.Key.validity, cs.basicStatus), (.strictValidation, cs.strictStatus), (.signState, cs.inspectionStatus)] {
+            if let status, status != 0 { lines.append("  \(L10n.t(label)): \(CodeSignReader.statusDescription(status))") }
+        }
+        if let ticket = cs.hasStapledTicket { lines.append("  \(L10n.t(.stapledTicket)): \(ticket ? "YES" : "NO")") }
+        if let time = cs.secureTimestamp { lines.append("  \(L10n.t(.secureTimestamp)): \(Self.isoFormatter.string(from: time))") }
+        if let requirement = cs.designatedRequirement { lines.append("  \(L10n.t(.designatedRequirement)): \(requirement)") }
+        lines.append("\(L10n.t(.cliSandbox)): \(sandboxDescription)")
         if let v = cs.format { lines.append("  Format: \(v)") }
         if let v = cs.identifier { lines.append("  Identifier: \(v)") }
         lines.append("  TeamIdentifier: \(cs.teamIdentifier ?? "not set")")
@@ -597,7 +604,7 @@ extension AppInfo {
             checks.append("TeamID=\(ok ? L10n.t(.match) : L10n.t(.mismatch))")
         }
         checks.append("\(L10n.t(.hardenedRuntime))=\(cs.hasHardenedRuntime ? "YES" : "NO")")
-        checks.append("\(L10n.t(.libraryValidation))=\(cs.hasLibraryValidation ? "YES" : "NO")")
+        checks.append("\(L10n.t(.libraryValidation))=\(cs.hasLibraryValidation.map { $0 ? "YES" : "NO" } ?? "—")")
         lines.append("  \(L10n.t(.consistencyCheck)): \(checks.joined(separator: ", "))")
         if let v = cs.cdHash { lines.append("  CDHash: \(v)") }
         if let v = cs.candidateCDHashFull { lines.append("  CandidateCDHashFull: \(v)") }
@@ -854,6 +861,13 @@ extension AppInfo {
                 "validity": cs.validity.rawValue,
                 "strictValidity": cs.strictValidity.rawValue,
                 "notarization": cs.notarization.rawValue,
+                "distribution": cs.distribution.rawValue,
+                "basicStatus": cs.basicStatus as Any? ?? NSNull(),
+                "strictStatus": cs.strictStatus as Any? ?? NSNull(),
+                "inspectionStatus": cs.inspectionStatus as Any? ?? NSNull(),
+                "stapledTicket": cs.hasStapledTicket as Any? ?? NSNull(),
+                "secureTimestamp": cs.secureTimestamp.map { Self.isoFormatter.string(from: $0) } as Any? ?? NSNull(),
+                "designatedRequirement": cs.designatedRequirement as Any? ?? NSNull(),
                 "identifier": cs.identifier ?? "",
                 "teamIdentifier": cs.teamIdentifier ?? "",
                 "cdHash": cs.cdHash ?? "",
@@ -863,7 +877,7 @@ extension AppInfo {
                 "runtimeVersion": cs.runtimeVersion ?? "",
                 "signingTime": cs.signingTime ?? "",
                 "hardenedRuntime": cs.hasHardenedRuntime,
-                "libraryValidation": cs.hasLibraryValidation,
+                "libraryValidation": cs.hasLibraryValidation as Any? ?? NSNull(),
                 "authorities": cs.authorities,
                 "certificates": cs.certificates.map { cert -> [String: Any] in
                     var d: [String: Any] = [
@@ -876,7 +890,7 @@ extension AppInfo {
                     return d
                 }
             ],
-            "sandboxed": isSandboxed,
+            "sandboxed": isSandboxed as Any? ?? NSNull(),
             "entitlements": Self.jsonSafe(cs.entitlements ?? [:]),
             "quarantine": quarantine.map { q -> [String: Any] in
                 var d: [String: Any] = [

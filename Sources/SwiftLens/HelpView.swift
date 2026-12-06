@@ -96,12 +96,12 @@ struct HelpView: View {
     // MARK: - 签名 / 公证状态
     private var notarizationSection: some View {
         helpSection(title: L10n.t(.helpNotarizationTitle), icon: "checkmark.shield.fill") {
-            badgeRow(color: .green,  title: L10n.t(.helpNotarizedTitle), desc: L10n.t(.helpNotarizedDesc))
+            badgeRow(color: .gray,   title: L10n.t(.nUnverified), desc: L10n.t(.helpNotarizedDesc))
             badgeRow(color: .orange, title: L10n.t(.helpDevIDTitle), desc: L10n.t(.helpDevIDDesc))
             badgeRow(color: .blue,   title: L10n.t(.helpMASTitle), desc: L10n.t(.helpMASDesc))
             badgeRow(color: .pink,   title: L10n.t(.helpIOSStoreTitle), desc: L10n.t(.helpIOSStoreDesc))
             badgeRow(color: .teal,   title: L10n.t(.helpAppleSystemTitle), desc: L10n.t(.helpAppleSystemDesc))
-            badgeRow(color: .gray,   title: L10n.t(.helpNotNotarizedTitle), desc: L10n.t(.helpNotNotarizedDesc))
+            badgeRow(color: .gray,   title: L10n.t(.nNotApplicable), desc: L10n.t(.helpNotNotarizedDesc))
         }
     }
 

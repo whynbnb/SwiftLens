@@ -456,6 +456,13 @@ enum L10n {
         case nAppleSystem
         case nNotNotarized
         case nUnknown
+        case nUnverified
+        case nNotApplicable
+        case distribution
+        case stapledTicket
+        case secureTimestamp
+        case designatedRequirement
+        case sandboxUnknown
         // 错误/占位
         case errSecStaticCode
         case errSecCodeCopySign
@@ -727,9 +734,9 @@ enum L10n {
         .helpBadgesTitle: "其它标识",
         // 公证
         .helpNotarizedTitle: "已公证 (Notarized)",
-        .helpNotarizedDesc: "Developer ID 签名且通过 Gatekeeper 严格验证。Apple 已公证该应用，可安全运行。",
+        .helpNotarizedDesc: "严格签名验证不会确认 Apple 公证。即使检测到随包公证票据，SwiftLens 也不验证票据或执行 Gatekeeper 评估。",
         .helpDevIDTitle: "Developer ID 签名",
-        .helpDevIDDesc: "Developer ID 证书签名，但未通过严格验证（签名可能已损坏、资源缺失或被修改）。Gatekeeper 会拒绝运行。",
+        .helpDevIDDesc: "签名使用 Developer ID Application 证书。签名有效性与公证状态分别展示。",
         .helpMASTitle: "Mac App Store",
         .helpMASDesc: "通过 Mac App Store 分发的应用（含第三方），使用 Apple Mac OS Application Signing 证书签名。",
         .helpIOSStoreTitle: "iOS App Store",
@@ -737,7 +744,11 @@ enum L10n {
         .helpAppleSystemTitle: "Apple 系统签名",
         .helpAppleSystemDesc: "由 Apple 的 macOS Software Signing 证书签名（系统自带应用或 Apple 分发的工具）。不要求公证；是否预装可结合「系统位置」判断。",
         .helpNotNotarizedTitle: "未公证",
-        .helpNotNotarizedDesc: "Ad-hoc 签名、未签名或其它无法判定公证状态的情况。Gatekeeper 默认拒绝。",
+        .helpNotNotarizedDesc: "用于 Ad-hoc、未签名、App Store 分发或 Apple 系统签名的代码。",
+        .nUnverified: "公证未验证", .nNotApplicable: "公证不适用",
+        .distribution: "签名分发渠道", .stapledTicket: "随包公证票据",
+        .secureTimestamp: "可信签名时间戳", .designatedRequirement: "指定签名要求",
+        .sandboxUnknown: "沙盒状态未知",
         // 沙盒
         .helpSandboxedTitle: "沙盒应用",
         .helpSandboxedDesc: "Entitlements 中含 com.apple.security.app-sandbox，应用运行在 App Sandbox 沙盒内，文件和网络访问受限。",
@@ -1029,9 +1040,9 @@ enum L10n {
         .helpBadgesTitle: "Other Badges",
         // 公证
         .helpNotarizedTitle: "Notarized",
-        .helpNotarizedDesc: "Signed with a Developer ID certificate and passed Gatekeeper strict validation. Apple has notarized this app; safe to run.",
-        .helpDevIDTitle: "Developer ID (not notarized)",
-        .helpDevIDDesc: "Signed with a Developer ID certificate but failed strict validation (signature may be damaged, resources missing, or modified). Gatekeeper will refuse to run.",
+        .helpNotarizedDesc: "Strict signature validation does not establish Apple notarization. SwiftLens detects stapled tickets without verifying them or performing Gatekeeper assessment.",
+        .helpDevIDTitle: "Developer ID",
+        .helpDevIDDesc: "Signed with a Developer ID Application certificate. Signature validity and notarization are shown separately.",
         .helpMASTitle: "Mac App Store",
         .helpMASDesc: "Distributed via the Mac App Store (including third-party apps), signed with the Apple Mac OS Application Signing certificate.",
         .helpIOSStoreTitle: "iOS App Store",
@@ -1039,7 +1050,11 @@ enum L10n {
         .helpAppleSystemTitle: "Apple System Signed",
         .helpAppleSystemDesc: "Signed with Apple's macOS Software Signing certificate (preinstalled system apps or Apple-distributed tools). Notarization is not required; use System location to tell whether it is preinstalled.",
         .helpNotNotarizedTitle: "Not Notarized",
-        .helpNotNotarizedDesc: "Ad-hoc signed, unsigned, or otherwise unable to determine notarization. Gatekeeper refuses by default.",
+        .helpNotNotarizedDesc: "Used for ad-hoc, unsigned, App Store, or Apple system-signed code.",
+        .nUnverified: "Notarization unverified", .nNotApplicable: "Notarization not applicable",
+        .distribution: "Signing distribution", .stapledTicket: "Stapled notarization ticket",
+        .secureTimestamp: "Secure signing timestamp", .designatedRequirement: "Designated requirement",
+        .sandboxUnknown: "Sandbox status unknown",
         // 沙盒
         .helpSandboxedTitle: "Sandboxed",
         .helpSandboxedDesc: "Entitlements include com.apple.security.app-sandbox; the app runs inside App Sandbox with restricted file and network access.",
