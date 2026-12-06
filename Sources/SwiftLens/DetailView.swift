@@ -1158,9 +1158,7 @@ struct DetailView: View {
     // MARK: Info.plist 健康检查
     private var plistHealthSection: some View {
         let health = info.infoPlistHealth
-        let issues = (health.path == nil ? 1 : 0)
-            + health.missingKeys.count
-            + (health.hasExecutable ? 0 : 1)
+        let issues = health.issueCount
         return SectionView(L10n.t(.plistHealth),
                            subtitle: issues == 0 ? L10n.t(.healthOK) : "\(issues) \(L10n.t(.healthIssues))") {
             RowView(key: L10n.t(.plistPath), value: health.path ?? "—")
@@ -1169,9 +1167,11 @@ struct DetailView: View {
                     value: health.missingKeys.isEmpty ? L10n.t(.healthOK)
                         : health.missingKeys.joined(separator: ", "),
                     warning: health.missingKeys.isEmpty ? nil : L10n.t(.warnMissingPlistKeys))
-            RowView(key: L10n.t(.executableExists),
-                    value: health.hasExecutable ? "YES" : "NO",
-                    warning: health.hasExecutable ? nil : L10n.t(.warnNoExecutable))
+            if !health.invalidKeys.isEmpty {
+                RowView(key: L10n.t(.invalidPlistKeys), value: health.invalidKeys.joined(separator: ", "))
+            }
+            RowView(key: L10n.t(.executableExists), value: L10n.t(health.executableStatus.label),
+                    warning: health.executableStatus == .missing ? L10n.t(.warnNoExecutable) : nil)
             RowView(key: L10n.t(.codeSignatureResources),
                     value: health.hasCodeSignature ? "YES" : "NO")
         }

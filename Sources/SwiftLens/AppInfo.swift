@@ -22,11 +22,28 @@ struct InfoPlistHealth {
     let path: String?
     let format: String?
     let missingKeys: [String]
-    let hasExecutable: Bool
+    let invalidKeys: [String]
+    let executableStatus: ExecutableStatus
     let hasCodeSignature: Bool
 
+    enum ExecutableStatus: String {
+        case declared, candidate, missing
+
+        var label: L10n.Key {
+            switch self {
+            case .declared: .executableDeclared
+            case .candidate: .executableCandidate
+            case .missing: .executableMissing
+            }
+        }
+    }
+
+    var hasExecutable: Bool { executableStatus == .declared }
+    var issueCount: Int {
+        (format == nil ? 1 : 0) + missingKeys.count + invalidKeys.count + (hasExecutable ? 0 : 1)
+    }
     var isOK: Bool {
-        path != nil && hasExecutable && missingKeys.isEmpty
+        issueCount == 0
     }
 }
 
@@ -147,7 +164,9 @@ struct AppInfo {
 enum AppInfoLoader {
 
     static func load(url: URL) -> AppInfo {
-        let rawPlist = InfoPlistParser.parse(at: url) ?? [:]
+        let plistURL = InfoPlistParser.plistURL(at: url)
+        let plist = plistURL.flatMap(InfoPlistParser.read(at:))
+        let rawPlist = plist?.values ?? [:]
         let rows = InfoPlistParser.flatten(rawPlist)
 
         func str(_ key: String) -> String? {
@@ -158,37 +177,28 @@ enum AppInfoLoader {
             (rawPlist[key] as? [[String: Any]]) ?? (rawPlist[key] as? [String: Any]).map { [$0] } ?? []
         }
 
-        let execName = str("CFBundleExecutable").flatMap {
-            $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0
+        let plistDirectory = plistURL?.deletingLastPathComponent()
+        let standardContents = url.appendingPathComponent("Contents", isDirectory: true)
+        let flatLayout = plistDirectory.map { $0.standardizedFileURL.path != standardContents.standardizedFileURL.path } ?? false
+        let isWrapped = flatLayout && plistDirectory?.deletingLastPathComponent().lastPathComponent == "Wrapper"
+        let executableDirectory = flatLayout ? plistDirectory ?? url : standardContents.appendingPathComponent("MacOS")
+        let execName = (rawPlist["CFBundleExecutable"] as? String).flatMap { name -> String? in
+            guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  !name.contains("/"), name != ".", name != ".." else { return nil }
+            return name
         }
-        let execPath: String? = {
-            if let name = execName {
-                // 标准 macOS: Contents/MacOS/<exec>
-                let stdPath = url.appendingPathComponent("Contents/MacOS/\(name)").path
-                if FileManager.default.fileExists(atPath: stdPath) { return stdPath }
-                // iOS Wrapper: Wrapper/<name>.app/<exec>
-                let wrapperDir = url.appendingPathComponent("Wrapper")
-                if let entries = try? FileManager.default.contentsOfDirectory(atPath: wrapperDir.path) {
-                    for appDir in entries where appDir.hasSuffix(".app") {
-                        let iosPath = wrapperDir.appendingPathComponent("\(appDir)/\(name)").path
-                        if FileManager.default.fileExists(atPath: iosPath) { return iosPath }
-                    }
-                }
-            }
-            // 部分应用 (如 DB Browser for SQLite) 的 CFBundleExecutable 为空,
-            // 回退到 Contents/MacOS 下第一个非目录文件。
-            let macosDir = url.appendingPathComponent("Contents/MacOS")
-            if let entries = try? FileManager.default.contentsOfDirectory(atPath: macosDir.path) {
-                for name in entries.sorted() {
-                    var isDir: ObjCBool = false
-                    let p = macosDir.appendingPathComponent(name).path
-                    if FileManager.default.fileExists(atPath: p, isDirectory: &isDir), !isDir.boolValue {
-                        return p
-                    }
-                }
-            }
-            return nil
+        let declaredExecutable = execName.map { executableDirectory.appendingPathComponent($0) }
+            .flatMap { InfoPlistParser.isExecutable($0, inside: url) ? $0 : nil }
+        // 只有唯一的候选文件才可用于架构和依赖检查；候选不代表声明有效。
+        let candidate: URL? = {
+            guard declaredExecutable == nil,
+                  let entries = try? FileManager.default.contentsOfDirectory(at: executableDirectory,
+                      includingPropertiesForKeys: [.isRegularFileKey]) else { return nil }
+            let matches = entries.filter { InfoPlistParser.isExecutable($0, inside: url) }
+            return matches.count == 1 ? matches.first : nil
         }()
+        let executable = declaredExecutable ?? candidate
+        let execPath = executable?.path
 
         // 文件系统属性
         var modDate: Date?
@@ -246,7 +256,7 @@ enum AppInfoLoader {
         let lsBackgroundOnly = rawPlist["LSBackgroundOnly"] as? Bool
 
         // iOS 移植包特征：含 UIDeviceFamily / UILaunchStoryboardName / UIRequiresFullScreen 等
-        let isIOSPort = ["UIDeviceFamily",
+        let isIOSPort = isWrapped || ["UIDeviceFamily",
                          "UILaunchStoryboardName",
                          "UIRequiresFullScreen",
                          "UISupportedInterfaceOrientations",
@@ -296,7 +306,7 @@ enum AppInfoLoader {
             icon = NSWorkspace.shared.icon(forFile: url.path)
         }
 
-        let architectures = ArchitectureReader.read(for: url)
+        let architectures = executable.map(ArchitectureReader.readExecutable(at:)) ?? []
         let dependencies = MachODependencyReader.read(
             executablePath: execPath,
             bundleURL: url,
@@ -304,7 +314,6 @@ enum AppInfoLoader {
         )
 
         // Info.plist 健康检查
-        let plistURL = InfoPlistParser.plistURL(at: url)
         let requiredKeys = [
             "CFBundleIdentifier", "CFBundleExecutable", "CFBundlePackageType",
             "CFBundleVersion", "CFBundleShortVersionString", "CFBundleName"
@@ -324,15 +333,21 @@ enum AppInfoLoader {
             path: plistURL.map {
                 $0.path.replacingOccurrences(of: url.path + "/", with: "")
             },
-            format: plistURL.flatMap { InfoPlistParser.formatDescription(at: $0) },
+            format: plist?.format,
             missingKeys: requiredKeys.filter { key in
                 guard let value = rawPlist[key] else { return true }
                 if let s = value as? String {
-                    return s.trimmingCharacters(in: .whitespaces).isEmpty
+                    return s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 }
                 return false
             },
-            hasExecutable: execPath != nil,
+            invalidKeys: requiredKeys.filter { key in
+                guard let value = rawPlist[key] else { return false }
+                guard let text = value as? String else { return true }
+                if key == "CFBundlePackageType" { return !text.isEmpty && text != "APPL" }
+                return key == "CFBundleExecutable" && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && execName == nil
+            },
+            executableStatus: declaredExecutable != nil ? .declared : candidate != nil ? .candidate : .missing,
             hasCodeSignature: codeSignatureCandidates.contains {
                 FileManager.default.fileExists(atPath: $0.path)
             }
@@ -406,8 +421,7 @@ enum AppInfoLoader {
             infoPlistHealth: infoPlistHealth,
             quarantine: QuarantineReader.read(for: url),
             extendedXattrs: extendedXattrs,
-            codeSign: CodeSignReader.read(for: url, isWrappedIOSApp: plistURL?.deletingLastPathComponent()
-                .deletingLastPathComponent().lastPathComponent == "Wrapper"),
+            codeSign: CodeSignReader.read(for: url, isWrappedIOSApp: isWrapped),
             architectures: architectures,
             dependencies: dependencies,
             subBundles: subResult.subBundles,
@@ -555,13 +569,15 @@ extension AppInfo {
         }
         lines.append("\(L10n.t(.cliSDK)): \(sdkVersion ?? "—") / \(platformName ?? "—") \(sdkBuild ?? "")")
         let plistHealth = infoPlistHealth
-        let plistIssues = (plistHealth.path == nil ? 1 : 0)
-            + plistHealth.missingKeys.count
-            + (plistHealth.hasExecutable ? 0 : 1)
+        let plistIssues = plistHealth.issueCount
         let healthText = plistIssues == 0
             ? L10n.t(.healthOK)
             : "\(plistIssues) \(L10n.t(.healthIssues))"
         lines.append("\(L10n.t(.plistHealth)): \(plistHealth.format ?? "—") (\(plistHealth.path ?? "—")) — \(healthText)")
+        lines.append("  \(L10n.t(plistHealth.executableStatus.label)): \(executablePath ?? "—")")
+        if !plistHealth.invalidKeys.isEmpty {
+            lines.append("  \(L10n.t(.invalidPlistKeys)): \(plistHealth.invalidKeys.joined(separator: ", "))")
+        }
         let archs = architectures.map { "\($0.name)(\($0.bits)-bit, \($0.cpuType))" }.joined(separator: ", ")
         lines.append("\(L10n.t(.cliArchs)): \(archs.isEmpty ? "—" : archs)")
         if !supportedPlatforms.isEmpty {
@@ -829,7 +845,10 @@ extension AppInfo {
             "path": health.path ?? "",
             "format": health.format ?? "",
             "missingKeys": health.missingKeys,
+            "invalidKeys": health.invalidKeys,
             "executableExists": health.hasExecutable,
+            "executableStatus": health.executableStatus.rawValue,
+            "executablePath": executablePath as Any? ?? NSNull(),
             "codeSignature": health.hasCodeSignature,
             "ok": health.isOK
         ]

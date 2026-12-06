@@ -82,8 +82,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 可选 --json 输出结构化 JSON。
         let args = CommandLine.arguments
         let wantJSON = args.contains("--json")
-        if let appArg = args.dropFirst().first(where: { $0.lowercased().hasSuffix(".app") }),
-           FileManager.default.fileExists(atPath: appArg) {
+        if let appArg = args.dropFirst().first(where: { $0.lowercased().hasSuffix(".app") }) {
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: appArg, isDirectory: &isDirectory), isDirectory.boolValue else {
+                FileHandle.standardError.write(Data("\(L10n.t(.invalidApp)): \(appArg)\n".utf8))
+                exit(1)
+            }
             let info = AppInfoLoader.load(url: URL(fileURLWithPath: appArg))
             print(wantJSON ? info.jsonSummary : info.summaryText)
             exit(0)

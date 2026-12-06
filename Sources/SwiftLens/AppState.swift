@@ -147,7 +147,8 @@ final class AppState: ObservableObject {
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir),
               isDir.boolValue else { return .missing }
-        return InfoPlistParser.plistURL(at: url) == nil ? .invalidBundle : .valid
+        guard let plist = InfoPlistParser.plistURL(at: url), InfoPlistParser.read(at: plist) != nil else { return .invalidBundle }
+        return .valid
     }
 
     private func saveRecentApps(_ list: [RecentAppEntry]) {

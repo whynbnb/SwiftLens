@@ -9,13 +9,18 @@ enum InfoPlistParser {
     /// 支持两种 bundle 布局:
     ///   - 标准 macOS: Contents/Info.plist
     ///   - iOS 应用 (Apple Silicon "iTMSTransporter" Wrapper): Wrapper/<name>.app/Info.plist
-    static func parse(at bundleURL: URL) -> [String: Any]? {
-        guard let url = plistURL(at: bundleURL),
-              let data = try? Data(contentsOf: url),
-              let pl = try? PropertyListSerialization.propertyList(
-                from: data, options: [], format: nil) as? [String: Any]
+    static func read(at url: URL) -> (values: [String: Any], format: String)? {
+        var format = PropertyListSerialization.PropertyListFormat.xml
+        guard let data = try? Data(contentsOf: url),
+              let values = try? PropertyListSerialization.propertyList(
+                from: data, options: [], format: &format) as? [String: Any]
         else { return nil }
-        return pl
+        switch format {
+        case .xml: return (values, "XML")
+        case .binary: return (values, "Binary")
+        case .openStep: return (values, "OpenStep")
+        default: return (values, "Unknown")
+        }
     }
 
     /// 定位实际使用的 Info.plist（标准布局或 iOS Wrapper 布局）。
@@ -24,26 +29,21 @@ enum InfoPlistParser {
         if FileManager.default.fileExists(atPath: standard.path) { return standard }
         let wrapperDir = bundleURL.appendingPathComponent("Wrapper")
         if let entries = try? FileManager.default.contentsOfDirectory(atPath: wrapperDir.path) {
-            for name in entries where name.hasSuffix(".app") {
+            for name in entries.sorted() where name.hasSuffix(".app") {
                 let iosPlist = wrapperDir.appendingPathComponent("\(name)/Info.plist")
                 if FileManager.default.fileExists(atPath: iosPlist.path) { return iosPlist }
             }
         }
-        return nil
+        let flat = bundleURL.appendingPathComponent("Info.plist")
+        return FileManager.default.fileExists(atPath: flat.path) ? flat : nil
     }
 
-    /// plist 文件格式（XML / Binary / OpenStep）。
-    static func formatDescription(at url: URL) -> String? {
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        var format = PropertyListSerialization.PropertyListFormat.xml
-        guard (try? PropertyListSerialization.propertyList(
-            from: data, options: [], format: &format)) != nil else { return nil }
-        switch format {
-        case .xml:      return "XML"
-        case .binary:   return "Binary"
-        case .openStep: return "OpenStep"
-        default:        return "Unknown"
-        }
+    static func isExecutable(_ url: URL, inside bundleURL: URL) -> Bool {
+        let resolved = url.resolvingSymlinksInPath().standardizedFileURL
+        let root = bundleURL.resolvingSymlinksInPath().standardizedFileURL
+        guard resolved.path.hasPrefix(root.path + "/"),
+              (try? resolved.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { return false }
+        return FileManager.default.isExecutableFile(atPath: resolved.path)
     }
 
     /// 将任意 plist 值规整为可展示字符串。

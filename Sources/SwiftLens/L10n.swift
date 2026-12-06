@@ -230,6 +230,10 @@ enum L10n {
         case plistPath
         case plistFormat
         case missingKeys
+        case invalidPlistKeys
+        case executableDeclared
+        case executableCandidate
+        case executableMissing
         case executableExists
         case codeSignatureResources
         case healthOK
@@ -648,6 +652,8 @@ enum L10n {
         .lsMinByArch: "按架构的最低系统版本",
         .plistHealth: "Info.plist 健康检查", .plistPath: "Info.plist 路径",
         .plistFormat: "格式", .missingKeys: "缺失的必需键",
+        .invalidPlistKeys: "类型或值无效的键", .executableDeclared: "声明的文件有效",
+        .executableCandidate: "仅找到候选可执行文件", .executableMissing: "未找到可执行文件",
         .executableExists: "主可执行文件存在", .codeSignatureResources: "签名资源 (_CodeSignature)",
         .healthOK: "正常", .healthIssues: "个问题",
         .warnMissingPlistKeys: "缺少系统读取应用所需的键，可能导致无法启动",
@@ -954,6 +960,8 @@ enum L10n {
         .lsMinByArch: "Min OS by Architecture",
         .plistHealth: "Info.plist Health", .plistPath: "Info.plist path",
         .plistFormat: "Format", .missingKeys: "Missing required keys",
+        .invalidPlistKeys: "Keys with invalid types or values", .executableDeclared: "Declared executable found",
+        .executableCandidate: "Only a candidate executable found", .executableMissing: "Executable not found",
         .executableExists: "Executable exists", .codeSignatureResources: "Signature resources (_CodeSignature)",
         .healthOK: "OK", .healthIssues: "issues",
         .warnMissingPlistKeys: "Missing keys required by the system to launch the app",

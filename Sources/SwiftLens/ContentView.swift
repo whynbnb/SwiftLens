@@ -243,9 +243,15 @@ struct ContentView: View {
             lastError = L10n.t(.invalidApp) + ": \(url.lastPathComponent)"
             return
         }
-        guard FileManager.default.fileExists(atPath: url.path) else {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else {
             if securityScoped { url.stopAccessingSecurityScopedResource() }
             lastError = L10n.t(.fileMissing) + ": \(url.path)"
+            return
+        }
+        guard isDirectory.boolValue else {
+            if securityScoped { url.stopAccessingSecurityScopedResource() }
+            lastError = L10n.t(.invalidApp) + ": \(url.lastPathComponent)"
             return
         }
         lastError = nil

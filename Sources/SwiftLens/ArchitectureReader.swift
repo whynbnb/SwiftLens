@@ -33,51 +33,14 @@ enum ArchitectureReader {
                 parts.count > 2 ? parts[2] : 0)
     }
 
-    static func read(for bundleURL: URL) -> [ArchInfo] {
-        // 1. 标准 macOS 布局: Contents/MacOS/<CFBundleExecutable>
-        let execURL = bundleURL.appendingPathComponent("Contents/MacOS")
-        if FileManager.default.fileExists(atPath: execURL.path) {
-            return readExec(at: bundleURL, execDir: execURL)
-        }
-        // 2. iOS 应用 Wrapper 布局: Wrapper/<name>.app/<CFBundleExecutable>
-        let wrapperDir = bundleURL.appendingPathComponent("Wrapper")
-        if let entries = try? FileManager.default.contentsOfDirectory(atPath: wrapperDir.path) {
-            for name in entries where name.hasSuffix(".app") {
-                let iosAppURL = wrapperDir.appendingPathComponent(name)
-                let plist = InfoPlistParser.parse(at: bundleURL)
-                let execName = (plist?["CFBundleExecutable"] as? String) ?? name.replacingOccurrences(of: ".app", with: "")
-                let execPath = iosAppURL.appendingPathComponent(execName)
-                if let data = try? Data(contentsOf: execPath) {
-                    return parseMachO(data: data, execPath: execPath)
-                }
-            }
-        }
-        return []
+    static func readExecutable(at url: URL) -> [ArchInfo] {
+        guard let data = try? Data(contentsOf: url, options: .alwaysMapped) else { return [] }
+        return parseMachO(data: data, execPath: url)
     }
 
     /// 仅解析可执行文件头，返回架构名（用于子 bundle 审计，避免整体读取大文件）。
     static func archNames(at url: URL) -> [String] {
-        guard let data = try? Data(contentsOf: url, options: .alwaysMapped) else { return [] }
-        return parseMachO(data: data, execPath: url).map(\.name)
-    }
-
-    /// 从 Contents/MacOS 目录下找到主可执行文件并解析架构
-    private static func readExec(at bundleURL: URL, execDir: URL) -> [ArchInfo] {
-        let execName: String?
-        // 注意: 部分应用的 CFBundleExecutable 为空字符串 (如 DB Browser for SQLite),
-        // 需按缺失处理, 否则会把 Contents/MacOS 目录本身当作可执行文件。
-        if let plist = InfoPlistParser.parse(at: bundleURL),
-           let name = plist["CFBundleExecutable"] as? String,
-           !name.trimmingCharacters(in: .whitespaces).isEmpty {
-            execName = name
-        } else {
-            let entries = (try? FileManager.default.contentsOfDirectory(atPath: execDir.path)) ?? []
-            execName = entries.sorted().first { !isDirectory(at: execDir.appendingPathComponent($0)) }
-        }
-        guard let name = execName else { return [] }
-        let execPath = execDir.appendingPathComponent(name)
-        guard let data = try? Data(contentsOf: execPath) else { return [] }
-        return parseMachO(data: data, execPath: execPath)
+        readExecutable(at: url).map(\.name)
     }
 
     /// 解析 Mach-O 数据 (支持 fat / single)
@@ -91,11 +54,6 @@ enum ArchitectureReader {
             return [single]
         }
         return []
-    }
-
-    private static func isDirectory(at url: URL) -> Bool {
-        var isDir: ObjCBool = false
-        return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) && isDir.boolValue
     }
 
     private static func fileSize(of execPath: URL) -> UInt64 {
