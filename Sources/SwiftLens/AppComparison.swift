@@ -318,7 +318,10 @@ enum AppComparator {
         var items: [DiffItem] = []
         for name in names {
             func describe(_ slices: [ArchitectureReader.ArchInfo]) -> String {
-                slices.map { "\($0.minOSVersion ?? "—") · \($0.sdkVersion ?? "—") · \($0.fileSize) \(L10n.t(.bytesUnit))" }.joined(separator: "\n")
+                slices.map { slice in
+                    let builds = slice.builds.map { "\($0.platform): minos \($0.minOS ?? "—"), SDK \($0.sdk ?? "—")" }
+                    return (builds + ["\(slice.fileSize) \(L10n.t(.bytesUnit))", slice.uuid?.uuidString].compactMap { $0 }).joined(separator: " · ")
+                }.joined(separator: "\n")
             }
             let o = oldMap[name].map(describe)
             let n = newMap[name].map(describe)
@@ -336,13 +339,15 @@ enum AppComparator {
         var items: [DiffItem] = []
         for path in paths {
             items.append(item(label: path,
-                              old: oldMap[path].map(depValue),
-                              new: newMap[path].map(depValue)))
+                              old: oldMap[path].map { depValue($0, bundleURL: old.bundleURL) },
+                              new: newMap[path].map { depValue($0, bundleURL: new.bundleURL) }))
         }
-        for rpath in Set(old.dependencies?.rpaths ?? []).union(new.dependencies?.rpaths ?? []).sorted() {
-            items.append(item(label: "RPATH \(rpath)",
-                              old: (old.dependencies?.rpaths.contains(rpath) ?? false) ? "✓" : nil,
-                              new: (new.dependencies?.rpaths.contains(rpath) ?? false) ? "✓" : nil))
+        let oldPaths = Dictionary(grouping: old.dependencies?.runPaths ?? [], by: \.architecture)
+        let newPaths = Dictionary(grouping: new.dependencies?.runPaths ?? [], by: \.architecture)
+        for arch in Set(oldPaths.keys).union(newPaths.keys).sorted() {
+            items.append(item(label: "RPATH · \(arch)",
+                              old: oldPaths[arch]?.flatMap(\.paths).joined(separator: "\n"),
+                              new: newPaths[arch]?.flatMap(\.paths).joined(separator: "\n")))
         }
         return DiffSection(id: "deps", title: L10n.t(.dependencies), items: items)
     }
@@ -488,16 +493,18 @@ enum AppComparator {
         return map
     }
 
-    private static func depValue(_ entry: DependencyInfo.Entry) -> String {
-        var value: String
-        switch entry.status {
-        case .system:       value = L10n.t(.depSystem)
-        case .ok:           value = L10n.t(.depOk)
-        case .missing:      value = L10n.t(.depMissing)
-        case .archMismatch: value = L10n.t(.depArchMismatch)
-        }
-        if entry.kind == .weak { value += " · \(L10n.t(.depWeak))" }
-        return value
+    private static func depValue(_ entry: DependencyInfo.Entry, bundleURL: URL) -> String {
+        entry.references.map { reference in
+            var parts = [reference.architecture, reference.kind.rawValue, L10n.t(reference.status.label)]
+            if let version = reference.currentVersion { parts.append("\(L10n.t(.dylibCurrentVersion)): \(version)") }
+            if let version = reference.compatibilityVersion { parts.append("\(L10n.t(.dylibCompatibilityVersion)): \(version)") }
+            if let rpath = reference.matchedRPath { parts.append("RPATH: \(rpath)") }
+            if let path = reference.resolvedPath {
+                let prefix = bundleURL.standardizedFileURL.path + "/"
+                parts.append(path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : path)
+            }
+            return parts.joined(separator: " · ")
+        }.sorted().joined(separator: "\n")
     }
 
     private static func subValue(_ sub: SubBundle) -> String {

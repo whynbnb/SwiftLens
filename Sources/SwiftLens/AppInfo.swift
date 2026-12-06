@@ -316,12 +316,9 @@ enum AppInfoLoader {
             icon = NSWorkspace.shared.icon(forFile: url.path)
         }
 
-        let architectures = executable.map(ArchitectureReader.readExecutable(at:)) ?? []
-        let dependencies = MachODependencyReader.read(
-            executablePath: execPath,
-            bundleURL: url,
-            mainArchs: architectures.map(\.name)
-        )
+        let slices = executable.map { ArchitectureReader.readSlices(at: $0) } ?? []
+        let architectures = slices.map(\.architecture)
+        let dependencies = executable.flatMap { MachODependencyReader.read(executable: $0, slices: slices) }
 
         // Info.plist 健康检查
         let requiredKeys = [
@@ -431,7 +428,7 @@ enum AppInfoLoader {
             infoPlistHealth: infoPlistHealth,
             quarantine: QuarantineReader.read(for: url),
             extendedXattrs: extendedXattrs,
-            codeSign: CodeSignReader.read(for: url, isWrappedIOSApp: isWrapped),
+            codeSign: CodeSignReader.read(for: url, isWrappedIOSApp: isWrapped, architectures: architectures),
             architectures: architectures,
             dependencies: dependencies,
             subBundles: subResult.subBundles,
@@ -588,7 +585,11 @@ extension AppInfo {
         if !plistHealth.invalidKeys.isEmpty {
             lines.append("  \(L10n.t(.invalidPlistKeys)): \(plistHealth.invalidKeys.joined(separator: ", "))")
         }
-        let archs = architectures.map { "\($0.name)(\($0.bits)-bit, \($0.cpuType))" }.joined(separator: ", ")
+        let archs = architectures.map { arch in
+            let details = (["\(arch.bits)-bit", arch.cpuType] + arch.platforms
+                + [arch.uuid?.uuidString, cs.sliceCDHashes[arch.offsetInFat]].compactMap { $0 }).joined(separator: ", ")
+            return "\(arch.name)(\(details))"
+        }.joined(separator: ", ")
         lines.append("\(L10n.t(.cliArchs)): \(archs.isEmpty ? "—" : archs)")
         if !supportedPlatforms.isEmpty {
             lines.append("\(L10n.t(.cliPlatforms)): \(supportedPlatforms.joined(separator: ", "))")
@@ -876,8 +877,16 @@ extension AppInfo {
                     "name": arch.name,
                     "bits": arch.bits,
                     "cpuType": arch.cpuType,
-                    "size": arch.fileSize
+                    "cpuTypeValue": arch.cpuTypeValue,
+                    "cpuSubtype": arch.cpuSubtype,
+                    "size": arch.fileSize,
+                    "offsetInFat": arch.offsetInFat,
+                    "builds": arch.builds.map { build -> [String: Any] in
+                        ["platform": build.platform, "minos": build.minOS as Any? ?? NSNull(), "sdk": build.sdk as Any? ?? NSNull()]
+                    }
                 ]
+                if let uuid = arch.uuid { d["uuid"] = uuid.uuidString }
+                if let hash = cs.sliceCDHashes[arch.offsetInFat] { d["cdHash"] = hash }
                 if let v = arch.minOSVersion { d["minos"] = v }
                 if let v = arch.sdkVersion { d["sdk"] = v }
                 return d
@@ -955,7 +964,16 @@ extension AppInfo {
                     "missing": dep.missing.count,
                     "weak": dep.weak.count,
                     "archMismatch": dep.archMismatches.count,
-                    "rpaths": dep.rpaths
+                    "rpaths": dep.rpaths,
+                    "runPathsByArchitecture": dep.runPaths.map { ["architecture": $0.architecture, "paths": $0.paths] },
+                    "entries": dep.entries.map { entry -> [String: Any] in
+                        ["path": entry.path, "status": entry.status.rawValue, "references": entry.references.map { ref -> [String: Any] in
+                            ["architecture": ref.architecture, "kind": ref.kind.rawValue, "status": ref.status.rawValue,
+                             "currentVersion": ref.currentVersion as Any? ?? NSNull(),
+                             "compatibilityVersion": ref.compatibilityVersion as Any? ?? NSNull(),
+                             "resolvedPath": ref.resolvedPath as Any? ?? NSNull(), "matchedRPath": ref.matchedRPath as Any? ?? NSNull()]
+                        }]
+                    }
                 ]
             } ?? NSNull(),
             "privacyManifests": privacyManifests.map { m -> [String: Any] in

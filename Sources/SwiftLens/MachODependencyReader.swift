@@ -1,269 +1,156 @@
 import Foundation
+import MachO
 
-// MARK: - Mach-O 依赖诊断
-
-/// 解析主可执行文件的 LC_LOAD_DYLIB / LC_RPATH，并检查依赖是否可解析。
 struct DependencyInfo {
     struct Entry: Identifiable {
         var id: String { path }
         let path: String
-        let kind: Kind
-        let status: Status
-        let resolvedPath: String?
-        /// 依赖缺少、但主程序需要的架构（archMismatch 时非空）
-        let missingArchs: [String]
+        let references: [Reference]
+
+        var resolvedPath: String? { references.compactMap(\.resolvedPath).first }
+        var missingArchs: [String] { Array(Set(references.filter { $0.status == .archMismatch }.map(\.architecture))).sorted() }
+        var kind: Kind { references.first { $0.kind != .weak }?.kind ?? .weak }
+        var status: Status {
+            if references.allSatisfy({ $0.status == .system }) { return .system }
+            if references.contains(where: { $0.status == .missing && $0.kind != .weak }) { return .missing }
+            if references.contains(where: { $0.status == .archMismatch && $0.kind != .weak }) { return .archMismatch }
+            if references.contains(where: { $0.status == .unverified && $0.kind != .weak }) { return .unverified }
+            if references.allSatisfy({ $0.status == .missing }) { return .missing }
+            if references.allSatisfy({ $0.status == .archMismatch }) { return .archMismatch }
+            if references.allSatisfy({ $0.status == .unverified }) { return .unverified }
+            return .ok
+        }
 
         enum Kind: String {
-            case normal, weak, reexport, upward
+            case normal, weak, reexport, upward, lazy
+
+            init(command: UInt32) {
+                switch command {
+                case LC_LOAD_WEAK_DYLIB: self = .weak
+                case LC_REEXPORT_DYLIB: self = .reexport
+                case LC_LOAD_UPWARD_DYLIB: self = .upward
+                case UInt32(LC_LAZY_LOAD_DYLIB): self = .lazy
+                default: self = .normal
+                }
+            }
         }
 
         enum Status: String {
-            case system        // /usr/lib、/System/Library 等，由 dyld 共享缓存提供
-            case ok
-            case missing
-            case archMismatch
+            case system, ok, missing, archMismatch, unverified
+
+            var label: L10n.Key {
+                switch self {
+                case .system: .depSystem
+                case .ok: .depOk
+                case .missing: .depMissing
+                case .archMismatch: .depArchMismatch
+                case .unverified: .depUnverified
+                }
+            }
         }
+    }
+
+    struct Reference {
+        let architecture: String
+        let kind: Entry.Kind
+        let currentVersion: String?
+        let compatibilityVersion: String?
+        let status: Entry.Status
+        let resolvedPath: String?
+        let matchedRPath: String?
+    }
+
+    struct RunPaths {
+        let architecture: String
+        let paths: [String]
     }
 
     let entries: [Entry]
-    let rpaths: [String]
+    let runPaths: [RunPaths]
 
+    var rpaths: [String] { Array(Set(runPaths.flatMap(\.paths))).sorted() }
     var total: Int { entries.count }
     var systemCount: Int { entries.filter { $0.status == .system }.count }
-    var missing: [Entry] {
-        entries.filter { $0.status == .missing && $0.kind != .weak }
-    }
-    var weak: [Entry] { entries.filter { $0.kind == .weak } }
-    var archMismatches: [Entry] { entries.filter { $0.status == .archMismatch } }
+    var missing: [Entry] { entries.filter { $0.references.contains { $0.status == .missing && $0.kind != .weak } } }
+    var weak: [Entry] { entries.filter { $0.references.contains { $0.kind == .weak } } }
+    var archMismatches: [Entry] { entries.filter { $0.references.contains { $0.status == .archMismatch && $0.kind != .weak } } }
 }
 
 enum MachODependencyReader {
-
-    private static let LC_LOAD_DYLIB: UInt32 = 0x0000000C
-    private static let LC_LOAD_WEAK_DYLIB: UInt32 = 0x80000018
-    private static let LC_REEXPORT_DYLIB: UInt32 = 0x8000001F
-    private static let LC_LOAD_UPWARD_DYLIB: UInt32 = 0x80000023
-    private static let LC_RPATH: UInt32 = 0x8000001C
-
-    /// 读取主可执行文件依赖。无主可执行文件时返回 nil。
-    static func read(executablePath: String?, bundleURL: URL, mainArchs: [String]) -> DependencyInfo? {
-        guard let executablePath,
-              let data = try? Data(contentsOf: URL(fileURLWithPath: executablePath), options: .alwaysMapped)
-        else { return nil }
-        let execDir = URL(fileURLWithPath: executablePath).deletingLastPathComponent()
-
-        var raw: [(path: String, kind: DependencyInfo.Entry.Kind)] = []
-        var rpaths: [String] = []
-        for offset in sliceOffsets(data) {
-            parseLoadCommands(data: data, at: offset, dependencies: &raw, rpaths: &rpaths)
-        }
-        // 去重：同一路径只保留一次；重复出现时优先非 weak
-        var seen = Set<String>()
-        var unique: [(path: String, kind: DependencyInfo.Entry.Kind)] = []
-        for d in raw {
-            if seen.contains(d.path) {
-                if d.kind != .weak,
-                   let i = unique.firstIndex(where: { $0.path == d.path }) {
-                    unique[i] = d
-                }
-                continue
-            }
-            seen.insert(d.path)
-            unique.append(d)
-        }
-
-        let normalizedMain = Set(mainArchs.map(normalizeArch))
-        let entries = unique.map { dep -> DependencyInfo.Entry in
-            // 系统库位于 dyld 共享缓存，磁盘上通常不存在，不判定为缺失
-            if dep.path.hasPrefix("/usr/lib/")
-                || dep.path.hasPrefix("/System/Library/")
-                || dep.path.hasPrefix("/System/iOSSupport/") {
-                return DependencyInfo.Entry(path: dep.path, kind: dep.kind, status: .system,
-                                           resolvedPath: nil, missingArchs: [])
-            }
-            let resolved = resolve(dep.path, execDir: execDir, bundleURL: bundleURL, rpaths: rpaths)
-            guard let resolved else {
-                return DependencyInfo.Entry(path: dep.path, kind: dep.kind, status: .missing,
-                                           resolvedPath: nil, missingArchs: [])
-            }
-            let depArchs = Set(ArchitectureReader.archNames(at: URL(fileURLWithPath: resolved)))
-                .map(normalizeArch)
-            let missingArchs = normalizedMain.subtracting(depArchs).sorted()
-            let status: DependencyInfo.Entry.Status =
-                (!normalizedMain.isEmpty && !depArchs.isEmpty && !missingArchs.isEmpty)
-                ? .archMismatch : .ok
-            return DependencyInfo.Entry(path: dep.path, kind: dep.kind, status: status,
-                                        resolvedPath: resolved, missingArchs: missingArchs)
-        }
-
-        return DependencyInfo(entries: entries, rpaths: Array(Set(rpaths)).sorted())
-    }
-
-    // MARK: - Mach-O 解析
-
-    /// 返回各架构切片的文件偏移；单架构返回 [0]。
-    private static func sliceOffsets(_ data: Data) -> [Int] {
-        guard data.count >= 8 else { return [] }
-        let magic = data.readBE32(0)
-        if magic == FAT_MAGIC || magic == FAT_MAGIC_64 {
-            let is64 = magic == FAT_MAGIC_64
-            let count = Int(data.readBE32(4))
-            let size = is64 ? 32 : 20
-            var offsets: [Int] = []
-            for i in 0..<count {
-                let base = 8 + i * size
-                guard base + size <= data.count else { break }
-                let off = is64 ? Int(data.readBE64(base + 8)) : Int(data.readBE32(base + 8))
-                if off >= 0, off < data.count { offsets.append(off) }
-            }
-            return offsets
-        }
-        return [0]
-    }
-
-    private static func parseLoadCommands(
-        data: Data,
-        at offset: Int,
-        dependencies: inout [(path: String, kind: DependencyInfo.Entry.Kind)],
-        rpaths: inout [String]
-    ) {
-        guard offset >= 0, offset + 28 <= data.count else { return }
-        let magicBE = data.readBE32(offset)
-        let bigEndian: Bool
-        let is64: Bool
-        switch magicBE {
-        case UInt32(MH_MAGIC):     bigEndian = true;  is64 = false
-        case UInt32(MH_MAGIC_64):  bigEndian = true;  is64 = true
-        case UInt32(MH_CIGAM):     bigEndian = false; is64 = false
-        case UInt32(MH_CIGAM_64):  bigEndian = false; is64 = true
-        default: return
-        }
-        func read32(_ o: Int) -> UInt32 {
-            bigEndian ? data.readBE32(o) : data.readLE32(o)
-        }
-        let headerSize = is64 ? 32 : 28
-        guard offset + headerSize <= data.count else { return }
-        let ncmds = Int(read32(offset + 16))
-        let sizeofcmds = Int(read32(offset + 20))
-        let end = min(offset + headerSize + sizeofcmds, data.count)
-        var p = offset + headerSize
-
-        for _ in 0..<ncmds {
-            guard p + 8 <= end else { break }
-            let cmd = read32(p)
-            let cmdsize = Int(read32(p + 4))
-            guard cmdsize >= 8, p + cmdsize <= end else { break }
-            switch cmd {
-            case LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB, LC_REEXPORT_DYLIB, LC_LOAD_UPWARD_DYLIB:
-                if let path = string(data: data, command: p, cmdsize: cmdsize, bigEndian: bigEndian) {
-                    let kind: DependencyInfo.Entry.Kind
-                    switch cmd {
-                    case LC_LOAD_WEAK_DYLIB:   kind = .weak
-                    case LC_REEXPORT_DYLIB:    kind = .reexport
-                    case LC_LOAD_UPWARD_DYLIB: kind = .upward
-                    default:                   kind = .normal
+    static func read(executable: URL, slices: [ArchitectureReader.Slice]) -> DependencyInfo? {
+        guard !slices.isEmpty else { return nil }
+        let execDirectory = executable.deletingLastPathComponent()
+        var references: [String: [DependencyInfo.Reference]] = [:]
+        var runPaths: [DependencyInfo.RunPaths] = []
+        var architecturesByPath: [URL: [ArchitectureReader.ArchInfo]] = [:]
+        for slice in slices {
+            let architecture = slice.architecture
+            runPaths.append(.init(architecture: architecture.name, paths: slice.rpaths))
+            for library in slice.libraries {
+                let result: (DependencyInfo.Entry.Status, String?, String?)
+                if isSystemPath(library.path) {
+                    result = (.system, nil, nil)
+                } else if let match = resolve(library.path, execDirectory: execDirectory, rpaths: slice.rpaths) {
+                    let url = match.url.resolvingSymlinksInPath()
+                    let available = architecturesByPath[url] ?? ArchitectureReader.readExecutable(at: url)
+                    architecturesByPath[url] = available
+                    let status: DependencyInfo.Entry.Status
+                    if available.isEmpty {
+                        status = .unverified
+                    } else {
+                        status = available.contains { compatible($0, with: architecture) } ? .ok : .archMismatch
                     }
-                    dependencies.append((path, kind))
+                    result = (status, match.url.path, match.rpath)
+                } else {
+                    result = (.missing, nil, nil)
                 }
-            case LC_RPATH:
-                if let path = string(data: data, command: p, cmdsize: cmdsize, bigEndian: bigEndian) {
-                    rpaths.append(path)
-                }
-            default:
-                break
+                references[library.path, default: []].append(.init(
+                    architecture: architecture.name, kind: .init(command: library.command),
+                    currentVersion: library.currentVersion, compatibilityVersion: library.compatibilityVersion,
+                    status: result.0, resolvedPath: result.1, matchedRPath: result.2))
             }
-            p += cmdsize
         }
+        let entries = references.keys.sorted().map { DependencyInfo.Entry(path: $0, references: references[$0] ?? []) }
+        return DependencyInfo(entries: entries, runPaths: runPaths)
     }
 
-    /// LC_STR 字符串（dylib_command / rpath_command 的 name/path.offset 都在 +8）。
-    private static func string(data: Data, command: Int, cmdsize: Int, bigEndian: Bool) -> String? {
-        let rawOffset = bigEndian ? data.readBE32(command + 8) : data.readLE32(command + 8)
-        let strOffset = Int(rawOffset)
-        guard strOffset >= 8, strOffset < cmdsize else { return nil }
-        let start = command + strOffset
-        let end = min(command + cmdsize, data.count)
-        guard start < end else { return nil }
-        var bytes: [UInt8] = []
-        var i = start
-        while i < end, data[i] != 0 {
-            bytes.append(data[i])
-            i += 1
+    private static func compatible(_ library: ArchitectureReader.ArchInfo, with executable: ArchitectureReader.ArchInfo) -> Bool {
+        guard library.cpuTypeValue == executable.cpuTypeValue else { return false }
+        if library.cpuTypeValue == CPU_TYPE_ARM64 && library.name.hasPrefix("arm64e") {
+            return executable.name.hasPrefix("arm64e")
         }
-        guard !bytes.isEmpty else { return nil }
-        return String(decoding: bytes, as: UTF8.self)
+        if library.name == "x86_64h" { return executable.name == "x86_64h" }
+        return true
     }
 
-    // MARK: - 路径解析
+    private static func isSystemPath(_ path: String) -> Bool {
+        ["/usr/lib/", "/System/Library/", "/System/iOSSupport/"].contains { path.hasPrefix($0) }
+    }
 
-    private static func resolve(
-        _ path: String,
-        execDir: URL,
-        bundleURL: URL,
-        rpaths: [String]
-    ) -> String? {
-        func expand(_ p: String) -> String {
-            p.replacingOccurrences(of: "@executable_path", with: execDir.path)
-             .replacingOccurrences(of: "@loader_path", with: execDir.path)
+    private static func resolve(_ path: String, execDirectory: URL, rpaths: [String]) -> (url: URL, rpath: String?)? {
+        func expand(_ path: String) -> URL? {
+            for prefix in ["@executable_path", "@loader_path"] {
+                if path == prefix { return execDirectory }
+                if path.hasPrefix(prefix + "/") {
+                    return execDirectory.appendingPathComponent(String(path.dropFirst(prefix.count + 1))).standardizedFileURL
+                }
+            }
+            return path.hasPrefix("/") ? URL(fileURLWithPath: path).standardizedFileURL : nil
         }
-        func exists(_ p: String) -> String? {
-            FileManager.default.fileExists(atPath: p) ? p : nil
+        func isFile(_ url: URL) -> Bool {
+            var isDirectory: ObjCBool = false
+            return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) && !isDirectory.boolValue
         }
-        let frameworks = bundleURL.appendingPathComponent("Contents/Frameworks")
-
         if path.hasPrefix("@rpath/") {
             let suffix = String(path.dropFirst("@rpath/".count))
-            var candidates: [String] = []
             for rpath in rpaths {
-                candidates.append(expand(rpath) + "/" + suffix)
-            }
-            candidates.append(frameworks.path + "/" + suffix)
-            candidates.append(frameworks.path + "/" + (suffix as NSString).lastPathComponent)
-            // Foo.framework/Versions/A/Foo 以外的常见布局
-            if let frameworkName = suffix.split(separator: "/").first {
-                let base = frameworks.appendingPathComponent(String(frameworkName))
-                candidates.append(base.appendingPathComponent((suffix as NSString).lastPathComponent).path)
-                candidates.append(base.appendingPathComponent("Versions/Current/\((suffix as NSString).lastPathComponent)").path)
-            }
-            for c in candidates {
-                if let r = exists(c) { return r }
+                guard let root = expand(rpath) else { continue }
+                let candidate = root.appendingPathComponent(suffix).standardizedFileURL
+                if isFile(candidate) { return (candidate, rpath) }
             }
             return nil
         }
-
-        if path.hasPrefix("@executable_path/") || path.hasPrefix("@loader_path/") {
-            return exists(expand(path))
-        }
-        if path.hasPrefix("/") {
-            return exists(path)
-        }
-        return exists(execDir.appendingPathComponent(path).path)
-    }
-
-    private static func normalizeArch(_ name: String) -> String {
-        if name.hasPrefix("arm64") { return "arm64" }
-        if name.hasPrefix("x86_64") { return "x86_64" }
-        return name
-    }
-}
-
-// MARK: - Data 读取（大端/小端）
-
-private extension Data {
-    func readBE32(_ offset: Int) -> UInt32 {
-        guard offset + 4 <= count else { return 0 }
-        return UInt32(self[offset]) << 24 | UInt32(self[offset + 1]) << 16
-             | UInt32(self[offset + 2]) << 8 | UInt32(self[offset + 3])
-    }
-    func readLE32(_ offset: Int) -> UInt32 {
-        guard offset + 4 <= count else { return 0 }
-        return UInt32(self[offset]) | UInt32(self[offset + 1]) << 8
-             | UInt32(self[offset + 2]) << 16 | UInt32(self[offset + 3]) << 24
-    }
-    func readBE64(_ offset: Int) -> UInt64 {
-        guard offset + 8 <= count else { return 0 }
-        var v: UInt64 = 0
-        for i in 0..<8 { v = (v << 8) | UInt64(self[offset + i]) }
-        return v
+        guard let candidate = expand(path), isFile(candidate) else { return nil }
+        return (candidate, nil)
     }
 }

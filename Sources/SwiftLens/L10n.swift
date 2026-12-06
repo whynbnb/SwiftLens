@@ -248,6 +248,10 @@ enum L10n {
         case depMissing
         case depWeak
         case depArchMismatch
+        case depUnverified
+        case dylibCurrentVersion
+        case dylibCompatibilityVersion
+        case cpuSubtype
         case depOk
         case depRPaths
         case showAllDeps
@@ -755,6 +759,8 @@ enum L10n {
         .helpNotNotarizedTitle: "未公证",
         .helpNotNotarizedDesc: "用于 Ad-hoc、未签名、App Store 分发或 Apple 系统签名的代码。",
         .nUnverified: "公证未验证", .nNotApplicable: "公证不适用",
+        .depUnverified: "无法验证依赖", .dylibCurrentVersion: "动态库当前版本",
+        .dylibCompatibilityVersion: "动态库兼容版本", .cpuSubtype: "CPU 子类型",
         .distribution: "签名分发渠道", .stapledTicket: "随包公证票据",
         .secureTimestamp: "可信签名时间戳", .designatedRequirement: "指定签名要求",
         .sandboxUnknown: "沙盒状态未知",
@@ -1064,6 +1070,8 @@ enum L10n {
         .helpNotNotarizedTitle: "Not Notarized",
         .helpNotNotarizedDesc: "Used for ad-hoc, unsigned, App Store, or Apple system-signed code.",
         .nUnverified: "Notarization unverified", .nNotApplicable: "Notarization not applicable",
+        .depUnverified: "Dependency unverified", .dylibCurrentVersion: "Dylib current version",
+        .dylibCompatibilityVersion: "Dylib compatibility version", .cpuSubtype: "CPU subtype",
         .distribution: "Signing distribution", .stapledTicket: "Stapled notarization ticket",
         .secureTimestamp: "Secure signing timestamp", .designatedRequirement: "Designated requirement",
         .sandboxUnknown: "Sandbox status unknown",

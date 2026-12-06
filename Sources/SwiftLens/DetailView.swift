@@ -445,8 +445,12 @@ struct DetailView: View {
                         }
                         RowView(key: L10n.t(.sliceSize), value: formattedSize(arch.fileSize))
                         RowView(key: L10n.t(.offsetInFat), value: arch.offsetInFat == 0 ? L10n.t(.nonFat) : "0x\(String(arch.offsetInFat, radix: 16))")
-                        if let v = arch.minOSVersion { RowView(key: "minos", value: v) }
-                        if let v = arch.sdkVersion { RowView(key: "SDK", value: v) }
+                        RowView(key: L10n.t(.cpuSubtype), value: "0x\(String(UInt32(bitPattern: arch.cpuSubtype), radix: 16))")
+                        if let uuid = arch.uuid { RowView(key: "LC_UUID", value: uuid.uuidString) }
+                        if let hash = info.codeSign.sliceCDHashes[arch.offsetInFat] { RowView(key: "CDHash", value: hash) }
+                        ForEach(Array(arch.builds.enumerated()), id: \.offset) { _, build in
+                            RowView(key: build.platform, value: "minos: \(build.minOS ?? "—") · SDK: \(build.sdk ?? "—")")
+                        }
                     }
                     .padding(.vertical, 2)
                 }
@@ -471,10 +475,10 @@ struct DetailView: View {
                 if !dep.rpaths.isEmpty {
                     DisclosureGroup(L10n.t(.depRPaths)) {
                         VStack(alignment: .leading, spacing: 4) {
-                            ForEach(dep.rpaths, id: \.self) { p in
-                                Text(p)
-                                    .font(.system(.caption2, design: .monospaced))
-                                    .textSelection(.enabled)
+                            ForEach(Array(dep.runPaths.enumerated()), id: \.offset) { _, group in
+                                if !group.paths.isEmpty {
+                                    RowView(key: group.architecture, value: group.paths.joined(separator: "\n"))
+                                }
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -511,17 +515,9 @@ struct DetailView: View {
         switch entry.status {
         case .missing:      return 0
         case .archMismatch: return 1
+        case .unverified:   return 2
         case .ok:           return 2
         case .system:       return 3
-        }
-    }
-
-    private func dependencyStatusText(_ entry: DependencyInfo.Entry) -> String {
-        switch entry.status {
-        case .missing:      return L10n.t(.depMissing)
-        case .archMismatch: return L10n.t(.depArchMismatch)
-        case .ok:           return L10n.t(.depOk)
-        case .system:       return L10n.t(.depSystem)
         }
     }
 
@@ -529,6 +525,7 @@ struct DetailView: View {
         switch entry.status {
         case .missing:      return .red
         case .archMismatch: return .orange
+        case .unverified:   return .gray
         case .ok:           return .green
         case .system:       return .gray
         }
@@ -538,13 +535,23 @@ struct DetailView: View {
         switch entry.status {
         case .missing:      return "xmark.octagon.fill"
         case .archMismatch: return "exclamationmark.triangle.fill"
+        case .unverified:   return "questionmark.circle"
         case .ok:           return "checkmark.circle"
         case .system:       return "shippingbox"
         }
     }
 
     private func dependencyRow(_ entry: DependencyInfo.Entry) -> some View {
-        HStack(spacing: 8) {
+        DisclosureGroup {
+            ForEach(Array(entry.references.enumerated()), id: \.offset) { _, reference in
+                RowView(key: reference.architecture, value: "\(reference.kind.rawValue) · \(L10n.t(reference.status.label))")
+                if let version = reference.currentVersion { RowView(key: L10n.t(.dylibCurrentVersion), value: version) }
+                if let version = reference.compatibilityVersion { RowView(key: L10n.t(.dylibCompatibilityVersion), value: version) }
+                if let path = reference.resolvedPath { RowView(key: L10n.t(.resolvedPath), value: path) }
+                if let path = reference.matchedRPath { RowView(key: "LC_RPATH", value: path) }
+            }
+        } label: {
+            HStack(spacing: 8) {
             Image(systemName: dependencyIcon(entry))
                 .font(.caption)
                 .foregroundStyle(dependencyColor(entry))
@@ -556,7 +563,8 @@ struct DetailView: View {
                 .textSelection(.enabled)
                 .help(entry.resolvedPath ?? entry.path)
             Spacer()
-            Badge(text: dependencyStatusText(entry), color: dependencyColor(entry))
+                Badge(text: L10n.t(entry.status.label), color: dependencyColor(entry))
+            }
         }
     }
 

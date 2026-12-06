@@ -106,6 +106,7 @@ struct CodeSignInfo {
     let authorities: [String]        // 证书链 subject 列表
     let certificates: [CertificateInfo]
     let cdHash: String?              // 十六进制字符串 (20 bytes, truncated)
+    let sliceCDHashes: [UInt64: String]
     let candidateCDHashFull: String? // 十六进制字符串 (32 bytes, full sha256)
     let hashType: String?            // sha256 / sha1
     let hashChoices: String?         // Hash choices, 如 "sha256"
@@ -142,7 +143,8 @@ struct CodeSignInfo {
 
 enum CodeSignReader {
 
-    static func read(for bundleURL: URL, isWrappedIOSApp: Bool = false) -> CodeSignInfo {
+    static func read(for bundleURL: URL, isWrappedIOSApp: Bool = false,
+                     architectures: [ArchitectureReader.ArchInfo] = []) -> CodeSignInfo {
         // 1. 创建 SecStaticCode 引用 (即使未签名也成功)
         var staticCode: SecStaticCode?
         let createStatus = SecStaticCodeCreateWithPath(
@@ -383,6 +385,7 @@ enum CodeSignReader {
             authorities: authorities,
             certificates: certificates,
             cdHash: cdHash,
+            sliceCDHashes: sliceCDHashes(at: bundleURL, architectures: architectures, chosen: cdHash),
             candidateCDHashFull: candidateCDHashFull,
             hashType: hashType,
             hashChoices: hashChoices,
@@ -405,6 +408,25 @@ enum CodeSignReader {
     }
 
     // MARK: - Helpers
+
+    private static func sliceCDHashes(at url: URL, architectures: [ArchitectureReader.ArchInfo],
+                                      chosen: String?) -> [UInt64: String] {
+        if architectures.count == 1, let first = architectures.first, first.offsetInFat == 0, let chosen {
+            return [0: chosen]
+        }
+        var hashes: [UInt64: String] = [:]
+        for arch in architectures {
+            let attrs = [kSecCodeAttributeUniversalFileOffset as String: NSNumber(value: arch.offsetInFat)]
+            var code: SecStaticCode?
+            guard SecStaticCodeCreateWithPathAndAttributes(url as CFURL, [], attrs as CFDictionary, &code) == errSecSuccess,
+                  let code else { continue }
+            var raw: CFDictionary?
+            guard SecCodeCopySigningInformation(code, [], &raw) == errSecSuccess,
+                  let hash = (raw as? [String: Any])?[kSecCodeInfoUnique as String] as? Data else { continue }
+            hashes[arch.offsetInFat] = hash.map { String(format: "%02x", $0) }.joined()
+        }
+        return hashes
+    }
 
     private static let CS_ADHOC: UInt32 = 0x00000002
 
@@ -557,6 +579,7 @@ enum CodeSignReader {
             authorities: [],
             certificates: [],
             cdHash: nil,
+            sliceCDHashes: [:],
             candidateCDHashFull: nil,
             hashType: nil,
             hashChoices: nil,

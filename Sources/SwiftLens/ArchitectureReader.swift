@@ -1,250 +1,223 @@
 import Foundation
 import MachO
 
-// MARK: - Mach-O 架构解析
-
-/// 解析 .app bundle 主可执行文件包含的 CPU 架构列表。
-/// 支持普通 Mach-O 以及通用 (Fat) 二进制。
 enum ArchitectureReader {
-
     struct ArchInfo {
         let name: String
         let cpuType: String
-        let bits: Int            // 32 / 64
+        let cpuTypeValue: Int32
+        let cpuSubtype: Int32
+        let bits: Int
         let fileSize: UInt64
-        let offsetInFat: UInt64  // 在 fat 二进制中的偏移；非 fat 则为 0
-        /// 该切片声明的最低系统版本 (LC_BUILD_VERSION.minos / LC_VERSION_MIN_*)
-        let minOSVersion: String?
-        /// 该切片编译所用 SDK 版本
-        let sdkVersion: String?
+        let offsetInFat: UInt64
+        let builds: [BuildInfo]
+        let uuid: UUID?
+
+        var minOSVersion: String? { builds.first?.minOS }
+        var sdkVersion: String? { builds.first?.sdk }
+        var platforms: [String] { builds.map(\.platform) }
     }
 
-    /// 所有切片中的最高最低系统要求。Info.plist 未声明 min OS 时的兜底。
+    struct BuildInfo {
+        let platform: String
+        let minOS: String?
+        let sdk: String?
+    }
+
+    struct Slice {
+        let architecture: ArchInfo
+        let libraries: [Library]
+        let rpaths: [String]
+    }
+
+    struct Library {
+        let path: String
+        let command: UInt32
+        let currentVersion: String?
+        let compatibilityVersion: String?
+    }
+
     static func maxMinOSVersion(_ archs: [ArchInfo]) -> String? {
-        let versions = archs.compactMap { $0.minOSVersion }
-        guard !versions.isEmpty else { return nil }
-        return versions.max { versionTuple($0) < versionTuple($1) }
+        let builds = archs.flatMap(\.builds)
+        let nativeBuilds = builds.filter { $0.platform == "macOS" }
+        let platforms = Set(builds.map(\.platform))
+        let relevant = !nativeBuilds.isEmpty ? nativeBuilds : platforms.count == 1 ? builds : []
+        return relevant.compactMap(\.minOS).max { versionTuple($0) < versionTuple($1) }
     }
 
-    private static func versionTuple(_ s: String) -> (Int, Int, Int) {
-        let parts = s.split(separator: ".").compactMap { Int($0) }
-        return (parts.count > 0 ? parts[0] : 0,
-                parts.count > 1 ? parts[1] : 0,
-                parts.count > 2 ? parts[2] : 0)
+    private static func versionTuple(_ version: String) -> (Int, Int, Int) {
+        let parts = version.split(separator: ".").compactMap { Int($0) } + [0, 0]
+        return (parts[0], parts[1], parts[2])
     }
 
     static func readExecutable(at url: URL) -> [ArchInfo] {
-        guard let data = try? Data(contentsOf: url, options: .alwaysMapped) else { return [] }
-        return parseMachO(data: data, execPath: url)
+        readSlices(at: url, includeDependencies: false).map(\.architecture)
     }
 
-    /// 仅解析可执行文件头，返回架构名（用于子 bundle 审计，避免整体读取大文件）。
-    static func archNames(at url: URL) -> [String] {
-        readExecutable(at: url).map(\.name)
+    static func archNames(at url: URL) -> [String] { readExecutable(at: url).map(\.name) }
+
+    static func readSlices(at url: URL, includeDependencies: Bool = true) -> [Slice] {
+        guard let data = try? Data(contentsOf: url, options: .alwaysMapped), data.count >= 4 else { return [] }
+        let magic = UInt32(data.number(at: 0, width: 4, littleEndian: false))
+        let isFat64 = magic == FAT_MAGIC_64 || magic == FAT_CIGAM_64
+        let isFat = isFat64 || magic == FAT_MAGIC || magic == FAT_CIGAM
+        if !isFat {
+            return parseSlice(data, range: 0..<data.count, includeDependencies: includeDependencies).map { [$0] } ?? []
+        }
+
+        let littleEndian = magic == FAT_CIGAM || magic == FAT_CIGAM_64
+        let entrySize = isFat64 ? 32 : 20
+        guard data.count >= 8 else { return [] }
+        let count = Int(data.number(at: 4, width: 4, littleEndian: littleEndian))
+        guard count <= (data.count - 8) / entrySize else { return [] }
+        let headerEnd = 8 + count * entrySize
+        var ranges = Set<Range<Int>>()
+        return (0..<count).compactMap { index in
+            let entry = 8 + index * entrySize
+            let width = isFat64 ? 8 : 4
+            let offset = data.number(at: entry + 8, width: width, littleEndian: littleEndian)
+            let size = data.number(at: entry + 8 + width, width: width, littleEndian: littleEndian)
+            guard offset >= UInt64(headerEnd), offset <= UInt64(data.count),
+                  size <= UInt64(data.count) - offset else { return nil }
+            let range = Int(offset)..<Int(offset + size)
+            guard ranges.insert(range).inserted,
+                  let slice = parseSlice(data, range: range, includeDependencies: includeDependencies),
+                  UInt32(bitPattern: slice.architecture.cpuTypeValue) == data.number(at: entry, width: 4, littleEndian: littleEndian),
+                  UInt32(bitPattern: slice.architecture.cpuSubtype) == data.number(at: entry + 4, width: 4, littleEndian: littleEndian)
+            else { return nil }
+            return slice
+        }
     }
 
-    /// 解析 Mach-O 数据 (支持 fat / single)
-    private static func parseMachO(data: Data, execPath: URL) -> [ArchInfo] {
-        guard data.count >= 4 else { return [] }
-        let magBE = data.readUInt32BE(at: 0)
-        if magBE == FAT_MAGIC || magBE == FAT_MAGIC_64 {
-            return parseFat(data: data, is64: magBE == FAT_MAGIC_64, execPath: execPath)
-        }
-        if let single = parseSingle(data: data, fatOffset: 0, execPath: execPath) {
-            return [single]
-        }
-        return []
-    }
-
-    private static func fileSize(of execPath: URL) -> UInt64 {
-        guard let attrs = try? FileManager.default.attributesOfItem(atPath: execPath.path),
-              let size = attrs[.size] as? UInt64 else { return 0 }
-        return size
-    }
-
-    private static func parseFat(data: Data, is64: Bool, execPath: URL) -> [ArchInfo] {
-        let nfat = data.readUInt32BE(at: 4)
-        var archs: [ArchInfo] = []
-        var off = 8
-        let archSize = is64 ? 32 : 20  // fat_arch_64 = 32, fat_arch = 20
-
-        for _ in 0..<Int(nfat) {
-            guard off + archSize <= data.count else { break }
-            let cpuType = Int32(bitPattern: data.readUInt32BE(at: off))
-            let cpuSub  = Int32(bitPattern: data.readUInt32BE(at: off + 4))
-            let thingOffset: UInt64
-            let thingSize: UInt64
-            if is64 {
-                thingOffset = data.readUInt64BE(at: off + 8)
-                thingSize   = data.readUInt64BE(at: off + 16)
-            } else {
-                thingOffset = UInt64(data.readUInt32BE(at: off + 8))
-                thingSize   = UInt64(data.readUInt32BE(at: off + 12))
-            }
-            let (name, cpuName, bits) = describeCpu(cpuType, subtype: cpuSub)
-            let build = buildInfo(in: data, at: Int(thingOffset))
-            archs.append(ArchInfo(
-                name: name,
-                cpuType: cpuName,
-                bits: bits,
-                fileSize: thingSize,
-                offsetInFat: thingOffset,
-                minOSVersion: build.minOS,
-                sdkVersion: build.sdk
-            ))
-            off += archSize
-        }
-        _ = execPath
-        return archs
-    }
-
-    private static func parseSingle(data: Data, fatOffset: UInt64, execPath: URL) -> ArchInfo? {
-        guard data.count >= Int(fatOffset) + 28 else { return nil }
-        let magBE = data.readUInt32BE(at: Int(fatOffset))
-        let magLE = data.readUInt32LE(at: Int(fatOffset))
-        let bigEndian: Bool
-        switch magBE {
-        case UInt32(MH_MAGIC), UInt32(MH_MAGIC_64):
-            // 大端存储：magic 以 BE 方式解读后等于 MH_MAGIC*
-            bigEndian = true
-        case UInt32(MH_CIGAM), UInt32(MH_CIGAM_64):
-            // BE 解读得到 CIGAM，说明实际是小端
-            bigEndian = false
-        default:
-            // 兜底：字节序由 LE 解读后是否等于 MH_MAGIC* 决定
-            if magLE == UInt32(MH_MAGIC) || magLE == UInt32(MH_MAGIC_64) {
-                bigEndian = false
-            } else if magLE == UInt32(MH_CIGAM) || magLE == UInt32(MH_CIGAM_64) {
-                bigEndian = true
-            } else {
-                return nil
-            }
-        }
-        let raw = bigEndian ? data.readUInt32BE(at: Int(fatOffset) + 4)
-                            : data.readUInt32LE(at: Int(fatOffset) + 4)
-        let cputype = Int32(bitPattern: raw)
-        // mach_header 之后是 cpusubtype (4 字节); 为判别 arm64e 同样需读取
-        let subRaw = bigEndian ? data.readUInt32BE(at: Int(fatOffset) + 8)
-                               : data.readUInt32LE(at: Int(fatOffset) + 8)
-        let cpusubtype = Int32(bitPattern: subRaw)
-        let size = fileSize(of: execPath)
-        let (name, cpuName, bits) = describeCpu(cputype, subtype: cpusubtype)
-        let build = buildInfo(in: data, at: Int(fatOffset))
-        return ArchInfo(
-            name: name,
-            cpuType: cpuName,
-            bits: bits,
-            fileSize: size,
-            offsetInFat: fatOffset,
-            minOSVersion: build.minOS,
-            sdkVersion: build.sdk
-        )
-    }
-
-    /// 读取 Mach-O 切片的 LC_BUILD_VERSION / LC_VERSION_MIN_* 载入命令。
-    /// 返回该切片声明的最低系统版本与 SDK 版本。
-    private static func buildInfo(in data: Data, at offset: Int) -> (minOS: String?, sdk: String?) {
-        guard offset >= 0, offset + 28 <= data.count else { return (nil, nil) }
-        let magBE = data.readUInt32BE(at: offset)
-        let is64: Bool
-        let bigEndian: Bool
-        switch magBE {
-        case UInt32(MH_MAGIC):     is64 = false; bigEndian = true
-        case UInt32(MH_MAGIC_64):  is64 = true;  bigEndian = true
-        case UInt32(MH_CIGAM):     is64 = false; bigEndian = false
-        case UInt32(MH_CIGAM_64):  is64 = true;  bigEndian = false
-        default: return (nil, nil)
-        }
-        func read32(_ o: Int) -> UInt32 {
-            bigEndian ? data.readUInt32BE(at: o) : data.readUInt32LE(at: o)
-        }
+    private static func parseSlice(_ data: Data, range: Range<Int>, includeDependencies: Bool) -> Slice? {
+        guard range.count >= 28 else { return nil }
+        let start = range.lowerBound
+        let magic = UInt32(data.number(at: start, width: 4, littleEndian: false))
+        let is64 = magic == MH_MAGIC_64 || magic == MH_CIGAM_64
+        guard is64 || magic == MH_MAGIC || magic == MH_CIGAM else { return nil }
+        let littleEndian = magic == MH_CIGAM || magic == MH_CIGAM_64
         let headerSize = is64 ? 32 : 28
-        guard offset + headerSize <= data.count else { return (nil, nil) }
-        let ncmds = Int(read32(offset + 16))
-        let sizeofcmds = Int(read32(offset + 20))
-        let end = min(offset + headerSize + sizeofcmds, data.count)
-        var legacy: (String?, String?) = (nil, nil)
-        var p = offset + headerSize
+        guard range.count >= headerSize else { return nil }
+        func read(_ offset: Int) -> UInt32 { UInt32(data.number(at: offset, width: 4, littleEndian: littleEndian)) }
+        let cpu = Int32(bitPattern: read(start + 4))
+        let subtype = Int32(bitPattern: read(start + 8))
+        let commandCount = Int(read(start + 16))
+        let commandBytes = Int(read(start + 20))
+        guard commandBytes <= range.count - headerSize, commandCount <= commandBytes / 8 else { return nil }
+        let end = start + headerSize + commandBytes
+        var offset = start + headerSize
+        var builds: [BuildInfo] = []
+        var legacy: [BuildInfo] = []
+        var uuid: UUID?
+        var libraries: [Library] = []
+        var rpaths: [String] = []
 
-        for _ in 0..<ncmds {
-            guard p + 8 <= end else { break }
-            let cmd = read32(p)
-            let cmdsize = Int(read32(p + 4))
-            guard cmdsize >= 8, p + cmdsize <= end else { break }
-            switch cmd {
-            case 0x32: // LC_BUILD_VERSION
-                if cmdsize >= 24 {
-                    let minos = read32(p + 12)
-                    let sdk = read32(p + 16)
-                    return (formatVersion(minos), formatVersion(sdk))
-                }
-            case 0x24, 0x25: // LC_VERSION_MIN_MACOSX / LC_VERSION_MIN_IPHONEOS
-                if cmdsize >= 16, legacy.0 == nil {
-                    legacy = (formatVersion(read32(p + 8)), formatVersion(read32(p + 12)))
-                }
-            default:
-                break
+        for _ in 0..<commandCount {
+            guard end - offset >= 8 else { return nil }
+            let command = read(offset)
+            let size = Int(read(offset + 4))
+            guard size >= 8, size <= end - offset else { return nil }
+            func commandPath(minimum: Int) -> String? {
+                guard size >= minimum else { return nil }
+                let stringOffset = Int(read(offset + 8))
+                guard stringOffset >= minimum, stringOffset < size else { return nil }
+                let bytes = data[(offset + stringOffset)..<(offset + size)]
+                guard let terminator = bytes.firstIndex(of: 0), terminator > bytes.startIndex else { return nil }
+                return String(bytes: bytes[..<terminator], encoding: .utf8)
             }
-            p += cmdsize
+            switch command {
+            case UInt32(LC_BUILD_VERSION) where size >= 24:
+                builds.append(BuildInfo(platform: platformName(read(offset + 8)),
+                                        minOS: version(read(offset + 12)), sdk: version(read(offset + 16))))
+            case UInt32(LC_VERSION_MIN_MACOSX), UInt32(LC_VERSION_MIN_IPHONEOS), UInt32(LC_VERSION_MIN_TVOS), UInt32(LC_VERSION_MIN_WATCHOS):
+                if size >= 16, let platform = legacyPlatform[command] {
+                    legacy.append(BuildInfo(platform: platform, minOS: version(read(offset + 8)), sdk: version(read(offset + 12))))
+                }
+            case UInt32(LC_UUID) where size >= 24:
+                let hex = data[(offset + 8)..<(offset + 24)].map { String(format: "%02x", $0) }
+                uuid = UUID(uuidString: [hex[0..<4], hex[4..<6], hex[6..<8], hex[8..<10], hex[10..<16]]
+                    .map { $0.joined() }.joined(separator: "-"))
+            case LC_RPATH where includeDependencies:
+                if let path = commandPath(minimum: 12) { rpaths.append(path) }
+            case UInt32(LC_LOAD_DYLIB), LC_LOAD_WEAK_DYLIB, LC_REEXPORT_DYLIB, LC_LOAD_UPWARD_DYLIB, UInt32(LC_LAZY_LOAD_DYLIB):
+                if includeDependencies, let path = commandPath(minimum: 24) {
+                    libraries.append(Library(path: path, command: command,
+                                             currentVersion: version(read(offset + 16)), compatibilityVersion: version(read(offset + 20))))
+                }
+            default: break
+            }
+            offset += size
         }
-        return legacy
+        guard offset == end else { return nil }
+        let (name, cpuName, bits) = describeCPU(cpu, subtype: subtype, is64: is64)
+        let architecture = ArchInfo(name: name, cpuType: cpuName, cpuTypeValue: cpu, cpuSubtype: subtype,
+                                    bits: bits, fileSize: UInt64(range.count), offsetInFat: UInt64(start),
+                                    builds: builds.isEmpty ? legacy : builds, uuid: uuid)
+        return Slice(architecture: architecture, libraries: libraries, rpaths: rpaths)
     }
 
-    /// 版本号编码为 xxxx.yy.zz 的 32 位值。
-    private static func formatVersion(_ v: UInt32) -> String? {
-        guard v != 0 else { return nil }
-        let major = Int((v >> 16) & 0xFFFF)
-        let minor = Int((v >> 8) & 0xFF)
-        let patch = Int(v & 0xFF)
+    private static let legacyPlatform: [UInt32: String] = [
+        UInt32(LC_VERSION_MIN_MACOSX): "macOS", UInt32(LC_VERSION_MIN_IPHONEOS): "iOS",
+        UInt32(LC_VERSION_MIN_TVOS): "tvOS", UInt32(LC_VERSION_MIN_WATCHOS): "watchOS"
+    ]
+
+    private static func platformName(_ value: UInt32) -> String {
+        switch value {
+        case 1: "macOS"
+        case 2: "iOS"
+        case 3: "tvOS"
+        case 4: "watchOS"
+        case 5: "bridgeOS"
+        case 6: "Mac Catalyst"
+        case 7: "iOS Simulator"
+        case 8: "tvOS Simulator"
+        case 9: "watchOS Simulator"
+        case 10: "DriverKit"
+        case 11: "visionOS"
+        case 12: "visionOS Simulator"
+        default: "Platform \(value)"
+        }
+    }
+
+    private static func version(_ value: UInt32) -> String? {
+        guard value != 0 else { return nil }
+        let major = value >> 16
+        let minor = (value >> 8) & 0xff
+        let patch = value & 0xff
         return patch == 0 ? "\(major).\(minor)" : "\(major).\(minor).\(patch)"
     }
 
-    private static func describeCpu(_ cputype: Int32, subtype: Int32) -> (name: String, cpuType: String, bits: Int) {
-        switch cputype {
+    private static func describeCPU(_ cpu: Int32, subtype: Int32, is64: Bool) -> (String, String, Int) {
+        let sub = UInt32(bitPattern: subtype) & 0x00ffffff
+        switch cpu {
         case CPU_TYPE_ARM64:
-            // CPU_SUBTYPE_ARM64E = 2 (带指针身份验证扩展)。
-            // mach_header 中 cpusubtype 高位常被设为库授权位 (0x80000000)，需要屏蔽。
-            let sub = UInt32(bitPattern: subtype) & 0x00FFFFFF
-            if sub == 2 { return ("arm64e", "ARM 64-bit (arm64e, PAC)", 64) }
-            if sub == 12 { return ("arm64e.x1", "ARM 64-bit (arm64e.x1, PAC)", 64) }
-            if sub == 0 { return ("arm64", "ARM 64-bit", 64) }
-            return ("arm64(sub=\(sub))", "ARM 64-bit", 64)
-        case CPU_TYPE_ARM:
-            return ("arm", "ARM", 32)
-        case CPU_TYPE_X86_64:
-            return ("x86_64", "Intel x86_64", 64)
-        case CPU_TYPE_X86:
-            return ("i386", "Intel x86", 32)
-        case CPU_TYPE_POWERPC64:
-            return ("ppc64", "PowerPC 64-bit", 64)
-        case CPU_TYPE_POWERPC:
-            return ("ppc", "PowerPC", 32)
-        default:
-            return ("unknown(0x\(String(UInt32(bitPattern: cputype), radix: 16)))", "Unknown", 0)
+            switch sub {
+            case 0, 1: return ("arm64", "ARM 64-bit", 64)
+            case 2: return ("arm64e", "ARM 64-bit (arm64e, PAC)", 64)
+            case 3: return ("arm64.x1", "ARM 64-bit (arm64.x1)", 64)
+            case 12: return ("arm64e.x1", "ARM 64-bit (arm64e.x1, PAC)", 64)
+            default: return ("arm64(sub=\(sub))", "ARM 64-bit", 64)
+            }
+        case CPU_TYPE_ARM64_32: return ("arm64_32", "ARM 64-bit (ILP32)", 32)
+        case CPU_TYPE_ARM: return ("arm", "ARM", 32)
+        case CPU_TYPE_X86_64 where sub == 8: return ("x86_64h", "Intel x86_64 Haswell", 64)
+        case CPU_TYPE_X86_64: return ("x86_64", "Intel x86_64", 64)
+        case CPU_TYPE_X86: return ("i386", "Intel x86", 32)
+        case CPU_TYPE_POWERPC64: return ("ppc64", "PowerPC 64-bit", 64)
+        case CPU_TYPE_POWERPC: return ("ppc", "PowerPC", 32)
+        default: return ("unknown(0x\(String(UInt32(bitPattern: cpu), radix: 16)))", "Unknown", is64 ? 64 : 32)
         }
     }
 }
 
-// MARK: - Data 拓展
 private extension Data {
-    func readUInt32BE(at offset: Int) -> UInt32 {
-        guard offset + 4 <= count else { return 0 }
-        return UInt32(self[offset]) << 24 |
-               UInt32(self[offset + 1]) << 16 |
-               UInt32(self[offset + 2]) << 8 |
-               UInt32(self[offset + 3])
-    }
-    func readUInt32LE(at offset: Int) -> UInt32 {
-        guard offset + 4 <= count else { return 0 }
-        return UInt32(self[offset]) |
-               UInt32(self[offset + 1]) << 8 |
-               UInt32(self[offset + 2]) << 16 |
-               UInt32(self[offset + 3]) << 24
-    }
-    func readUInt64BE(at offset: Int) -> UInt64 {
-        guard offset + 8 <= count else { return 0 }
-        var v: UInt64 = 0
-        for i in 0..<8 { v = (v << 8) | UInt64(self[offset + i]) }
-        return v
+    /// 调用方先校验整个记录或命令范围，再读取其中的固定字段。
+    func number(at offset: Int, width: Int, littleEndian: Bool) -> UInt64 {
+        var value: UInt64 = 0
+        for index in 0..<width {
+            let position = littleEndian ? offset + width - 1 - index : offset + index
+            value = (value << 8) | UInt64(self[position])
+        }
+        return value
     }
 }
