@@ -10,10 +10,25 @@ struct PrivacyManifest: Identifiable {
         let reasons: [String]
     }
 
+    struct CollectedData {
+        let type: String
+        let linked: Bool?
+        let tracking: Bool?
+        let purposes: [String]
+
+        var detail: String {
+            let linkedText = linked.map { $0 ? "YES" : "NO" } ?? "—"
+            let trackingText = tracking.map { $0 ? "YES" : "NO" } ?? "—"
+            let purposesText = purposes.isEmpty ? "—" : purposes.sorted().joined(separator: ", ")
+            return "\(L10n.t(.privacyDataLinked)): \(linkedText) · \(L10n.t(.privacyTracking)): \(trackingText) · \(L10n.t(.privacyDataPurposes)): \(purposesText)"
+        }
+    }
+
     var id: String { path }
     let path: String                  // 相对 app bundle 的路径
     let accessedAPIs: [AccessedAPI]
-    let collectedData: [String]
+    let collectedDataDetails: [CollectedData]
+    var collectedData: [String] { collectedDataDetails.map(\.type) }
     let trackingDomains: [String]
     let tracking: Bool?
 
@@ -25,49 +40,17 @@ struct PrivacyManifest: Identifiable {
 
 enum PrivacyManifestReader {
 
-    /// 扫描主包、iOS Wrapper 与所有子 bundle 中的 PrivacyInfo.xcprivacy。
-    static func read(bundleURL: URL, subBundles: [SubBundle]) -> [PrivacyManifest] {
-        var candidates: [URL] = [
-            bundleURL.appendingPathComponent("Contents/Resources/PrivacyInfo.xcprivacy"),
-            bundleURL.appendingPathComponent("PrivacyInfo.xcprivacy")
-        ]
-        // 子 bundle: 常见 3 种布局
-        for sub in subBundles {
-            let subURL = bundleURL.appendingPathComponent(sub.relativePath)
-            candidates.append(subURL.appendingPathComponent("PrivacyInfo.xcprivacy"))
-            candidates.append(subURL.appendingPathComponent("Contents/Resources/PrivacyInfo.xcprivacy"))
-            candidates.append(subURL.appendingPathComponent("Versions/Current/Resources/PrivacyInfo.xcprivacy"))
-            candidates.append(subURL.appendingPathComponent("Resources/PrivacyInfo.xcprivacy"))
-        }
-        // iOS Wrapper: 主 app 根目录 + Frameworks 一级子目录
-        let wrapper = bundleURL.appendingPathComponent("Wrapper")
-        if let apps = try? FileManager.default.contentsOfDirectory(atPath: wrapper.path) {
-            for app in apps where app.hasSuffix(".app") {
-                let root = wrapper.appendingPathComponent(app)
-                candidates.append(root.appendingPathComponent("PrivacyInfo.xcprivacy"))
-                candidates.append(root.appendingPathComponent("Contents/Resources/PrivacyInfo.xcprivacy"))
-                let frameworks = root.appendingPathComponent("Frameworks")
-                if let subs = try? FileManager.default.contentsOfDirectory(atPath: frameworks.path) {
-                    for sub in subs {
-                        let base = frameworks.appendingPathComponent(sub)
-                        candidates.append(base.appendingPathComponent("PrivacyInfo.xcprivacy"))
-                        candidates.append(base.appendingPathComponent("Resources/PrivacyInfo.xcprivacy"))
-                    }
-                }
-            }
-        }
-
+    /// 文件树的完整扫描已发现所有同名文件；用实际路径去除 Framework 符号链接别名。
+    static func read(bundleURL: URL, candidates: [URL]) -> [PrivacyManifest] {
+        let root = bundleURL.resolvingSymlinksInPath().standardizedFileURL.path + "/"
         var seen = Set<String>()
         var manifests: [PrivacyManifest] = []
         for url in candidates {
-            let path = url.standardizedFileURL.path
-            guard !seen.contains(path), FileManager.default.fileExists(atPath: path) else { continue }
-            seen.insert(path)
-            guard let data = try? Data(contentsOf: url),
-                  let plist = try? PropertyListSerialization.propertyList(
-                    from: data, options: [], format: nil) as? [String: Any]
-            else { continue }
-            let relative = path.replacingOccurrences(of: bundleURL.standardizedFileURL.path + "/", with: "")
+            let resolved = url.resolvingSymlinksInPath().standardizedFileURL
+            let path = resolved.path
+            guard path.hasPrefix(root), seen.insert(path).inserted,
+                  let plist = InfoPlistParser.read(at: resolved)?.values else { continue }
+            let relative = String(path.dropFirst(root.count))
             manifests.append(parse(plist: plist, path: relative))
         }
         return manifests.sorted { $0.path < $1.path }
@@ -83,21 +66,24 @@ enum PrivacyManifestReader {
                 apis.append(PrivacyManifest.AccessedAPI(type: type, reasons: reasons))
             }
         }
-        let collected = (plist["NSPrivacyCollectedDataTypes"] as? [[String: Any]])?
-            .map { ($0["NSPrivacyCollectedDataType"] as? String) ?? "—" } ?? []
+        func boolean(_ value: Any?) -> Bool? {
+            guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return nil }
+            return number.boolValue
+        }
+        let collected = (plist["NSPrivacyCollectedDataTypes"] as? [[String: Any]])?.compactMap { entry -> PrivacyManifest.CollectedData? in
+            guard let type = entry["NSPrivacyCollectedDataType"] as? String else { return nil }
+            return .init(type: type, linked: boolean(entry["NSPrivacyCollectedDataTypeLinked"]),
+                         tracking: boolean(entry["NSPrivacyCollectedDataTypeTracking"]),
+                         purposes: entry["NSPrivacyCollectedDataTypePurposes"] as? [String] ?? [])
+        } ?? []
         let domains = (plist["NSPrivacyTrackingDomains"] as? [Any])?
             .map { InfoPlistParser.describe($0) } ?? []
-        let tracking: Bool? = {
-            if let b = plist["NSPrivacyTracking"] as? Bool { return b }
-            if let n = plist["NSPrivacyTracking"] as? NSNumber { return n.boolValue }
-            return nil
-        }()
         return PrivacyManifest(
             path: path,
             accessedAPIs: apis,
-            collectedData: collected,
+            collectedDataDetails: collected,
             trackingDomains: domains,
-            tracking: tracking
+            tracking: boolean(plist["NSPrivacyTracking"])
         )
     }
 

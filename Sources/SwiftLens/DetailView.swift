@@ -678,7 +678,7 @@ struct DetailView: View {
                             Text(L10n.t(.privacyAccessedAPIs))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-                            ForEach(manifest.accessedAPIs) { api in
+                            ForEach(Array(manifest.accessedAPIs.enumerated()), id: \.offset) { _, api in
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(api.type)
                                         .font(.system(.caption2, design: .monospaced))
@@ -692,8 +692,10 @@ struct DetailView: View {
                             }
                         }
                         if !manifest.collectedData.isEmpty {
-                            RowView(key: L10n.t(.privacyCollectedData),
-                                    value: manifest.collectedData.joined(separator: ", "))
+                            Text(L10n.t(.privacyCollectedData)).font(.caption).foregroundStyle(.secondary)
+                            ForEach(Array(manifest.collectedDataDetails.enumerated()), id: \.offset) { _, entry in
+                                RowView(key: entry.type, value: entry.detail)
+                            }
                         }
                         if !manifest.trackingDomains.isEmpty {
                             RowView(key: L10n.t(.privacyTrackingDomains),

@@ -249,7 +249,7 @@ enum AppInfoLoader {
         let subResult = SubBundleScanner.scan(parent: url)
 
         // 隐私清单 / App Store 收据
-        let privacyManifests = PrivacyManifestReader.read(bundleURL: url, subBundles: subResult.subBundles)
+        let privacyManifests = PrivacyManifestReader.read(bundleURL: url, candidates: treeResult.privacyManifestURLs)
         let hasMASReceipt = PrivacyManifestReader.hasMASReceipt(bundleURL: url)
 
         // LaunchAgents / LaunchDaemons
@@ -981,6 +981,10 @@ extension AppInfo {
                     "path": m.path,
                     "accessedAPIs": m.accessedAPIs.map { ["type": $0.type, "reasons": $0.reasons] },
                     "collectedData": m.collectedData,
+                    "collectedDataDetails": m.collectedDataDetails.map { entry -> [String: Any] in
+                        ["type": entry.type, "linked": entry.linked as Any? ?? NSNull(),
+                         "tracking": entry.tracking as Any? ?? NSNull(), "purposes": entry.purposes]
+                    },
                     "trackingDomains": m.trackingDomains
                 ]
                 if let v = m.tracking { d["tracking"] = v }

@@ -534,10 +534,10 @@ enum AppComparator {
                 + manifest.trackingDomains.joined(separator: ", "))
         }
         if !manifest.collectedData.isEmpty {
-            parts.append("\(L10n.t(.privacyCollectedData)): "
-                + manifest.collectedData.joined(separator: ", "))
+            parts.append("\(L10n.t(.privacyCollectedData)):\n"
+                + manifest.collectedDataDetails.map { "\($0.type) — \($0.detail)" }.sorted().joined(separator: "\n"))
         }
-        return parts.joined(separator: " · ")
+        return parts.isEmpty ? "{}" : parts.joined(separator: " · ")
     }
 
     private static func row(_ label: String, _ old: String?, _ new: String?) -> DiffItem {

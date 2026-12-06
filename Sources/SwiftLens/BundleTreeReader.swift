@@ -180,6 +180,8 @@ enum BundleTreeReader {
         let tree: BundleTree
         let totalSize: UInt64
         let breakdown: [SizeBreakdownItem]
+        let privacyManifestURLs: [URL]
+        let directorySizes: [String: UInt64]
     }
 
     static func read(bundleURL: URL, executableName: String?) -> Result {
@@ -192,6 +194,7 @@ enum BundleTreeReader {
         // 目录 -> 递归体积 / 文件数（含被折叠的子项，因此数值完整）
         var dirSize: [String: UInt64] = [:]
         var dirFiles: [String: Int] = [:]
+        var privacyManifestURLs: [URL] = []
 
         if let enumerator = fm.enumerator(
             at: bundleURL,
@@ -212,6 +215,7 @@ enum BundleTreeReader {
                 }
 
                 let size = UInt64(max(0, values?.fileSize ?? 0))
+                if fileURL.lastPathComponent == "PrivacyInfo.xcprivacy" { privacyManifestURLs.append(fileURL) }
                 totalSize += size
                 totalFiles += 1
 
@@ -239,7 +243,7 @@ enum BundleTreeReader {
         var truncated = false
 
         func makeNode(rel: String, name: String, isDirectory: Bool,
-                      fileSize: UInt64, allowDescend: Bool = true) -> BundleNode {
+                      fileSize: UInt64, reserved: Int = 0) -> BundleNode {
             budget -= 1
             let role = roleFor(rel: rel, name: name, isDirectory: isDirectory,
                                executableName: executableName)
@@ -248,13 +252,6 @@ enum BundleTreeReader {
                                   size: fileSize, fileCount: 1,
                                   role: role, omittedCount: 0, children: [])
             }
-            guard allowDescend else {
-                return BundleNode(path: rel, name: name, isDirectory: true,
-                                  size: dirSize[rel] ?? 0,
-                                  fileCount: dirFiles[rel] ?? 0,
-                                  role: role, omittedCount: 0, children: [])
-            }
-
             let dirURL = rel.isEmpty ? bundleURL : bundleURL.appendingPathComponent(rel)
             let entries = (try? fm.contentsOfDirectory(
                 at: dirURL,
@@ -294,8 +291,9 @@ enum BundleTreeReader {
                 return $0.name.localizedStandardCompare($1.name) == .orderedAscending
             }
 
-            let visible = children.prefix(maxChildrenPerDirectory)
-            let folded = children.dropFirst(maxChildrenPerDirectory)
+            let visibleCount = min(children.count, maxChildrenPerDirectory, max(0, budget - reserved))
+            let visible = children.prefix(visibleCount)
+            let folded = children.dropFirst(visibleCount)
 
             var nodes: [BundleNode] = []
             var omittedSize: UInt64 = 0
@@ -305,14 +303,10 @@ enum BundleTreeReader {
                 // 为剩余兄弟预留节点预算，避免某个巨大子树（如 Xcode 的 Developer）
                 // 把标准目录（MacOS / Resources / Frameworks…）全部挤掉
                 let remainingSiblings = visible.count - index - 1
-                let allowDescend = budget - 1 > remainingSiblings
-                if !allowDescend && child.isDirectory && (dirFiles[child.rel] ?? 0) > 0 {
-                    truncated = true
-                }
                 nodes.append(makeNode(rel: child.rel, name: child.name,
-                                      isDirectory: child.isDirectory,
-                                      fileSize: child.size,
-                                      allowDescend: allowDescend))
+                                       isDirectory: child.isDirectory,
+                                       fileSize: child.size,
+                                       reserved: reserved + remainingSiblings))
             }
             for child in folded {
                 omittedSize += child.size
@@ -320,6 +314,7 @@ enum BundleTreeReader {
             }
 
             if omittedCount > 0 {
+                truncated = true
                 nodes.append(BundleNode(
                     path: rel.isEmpty ? "__omitted__" : rel + "/__omitted__",
                     name: L10n.t(.treeOmitted),
@@ -348,7 +343,8 @@ enum BundleTreeReader {
             .map { SizeBreakdownItem(name: $0.key, size: $0.value) }
             .sorted { $0.size > $1.size }
 
-        return Result(tree: tree, totalSize: totalSize, breakdown: breakdownItems)
+        return Result(tree: tree, totalSize: totalSize, breakdown: breakdownItems,
+                      privacyManifestURLs: privacyManifestURLs, directorySizes: dirSize)
     }
 
     // MARK: 角色判定

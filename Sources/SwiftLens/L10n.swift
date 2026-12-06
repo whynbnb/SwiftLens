@@ -68,6 +68,8 @@ enum L10n {
         case privacyAccessedAPIs
         case privacyReasons
         case privacyCollectedData
+        case privacyDataLinked
+        case privacyDataPurposes
         case privacyTrackingDomains
         case noPrivacyManifest
         case masReceipt
@@ -759,6 +761,7 @@ enum L10n {
         .helpNotNotarizedTitle: "未公证",
         .helpNotNotarizedDesc: "用于 Ad-hoc、未签名、App Store 分发或 Apple 系统签名的代码。",
         .nUnverified: "公证未验证", .nNotApplicable: "公证不适用",
+        .privacyDataLinked: "关联用户身份", .privacyDataPurposes: "收集用途",
         .depUnverified: "无法验证依赖", .dylibCurrentVersion: "动态库当前版本",
         .dylibCompatibilityVersion: "动态库兼容版本", .cpuSubtype: "CPU 子类型",
         .distribution: "签名分发渠道", .stapledTicket: "随包公证票据",
@@ -1070,6 +1073,7 @@ enum L10n {
         .helpNotNotarizedTitle: "Not Notarized",
         .helpNotNotarizedDesc: "Used for ad-hoc, unsigned, App Store, or Apple system-signed code.",
         .nUnverified: "Notarization unverified", .nNotApplicable: "Notarization not applicable",
+        .privacyDataLinked: "Linked to identity", .privacyDataPurposes: "Collection purposes",
         .depUnverified: "Dependency unverified", .dylibCurrentVersion: "Dylib current version",
         .dylibCompatibilityVersion: "Dylib compatibility version", .cpuSubtype: "CPU subtype",
         .distribution: "Signing distribution", .stapledTicket: "Stapled notarization ticket",
