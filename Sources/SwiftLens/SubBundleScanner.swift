@@ -49,7 +49,37 @@ struct SubBundleScanResult {
     let totalSize: UInt64
 }
 
+struct ComponentDetails {
+    let executablePath: String?
+    let architectures: [ArchitectureReader.ArchInfo]
+    let dependencies: DependencyInfo?
+    let entitlements: [(String, String)]
+    let minimumOS: [(String, String)]
+    let signatureState: CodeSignInfo.SignedState
+}
+
 enum SubBundleScanner {
+    static func inspect(parent: URL, path: String, kind: SubBundle.Kind) -> ComponentDetails? {
+        let work = parent.appendingPathComponent(path).resolvingSymlinksInPath().standardizedFileURL
+        let root = parent.resolvingSymlinksInPath().standardizedFileURL.path + "/"
+        guard work.path.hasPrefix(root), FileManager.default.fileExists(atPath: work.path) else { return nil }
+        let plist = findInfoPlist(at: work).flatMap { InfoPlistParser.read(at: $0)?.values } ?? [:]
+        let executable = (kind == .executable ? work : executablePath(at: work, plist: plist))?.resolvingSymlinksInPath()
+        let slices = executable.map { ArchitectureReader.readSlices(at: $0) } ?? []
+        let separateProcess = [.app, .xpc, .loginItem, .executable, .systemExtension].contains(kind)
+        let dependencies = executable.flatMap {
+            MachODependencyReader.read(image: $0, processExecutable: separateProcess ? $0 : nil, slices: slices)
+        }
+        let signing = CodeSignReader.read(for: work, architectures: slices.map(\.architecture))
+        let minimumOS = ["LSMinimumSystemVersion", "MinimumOSVersion", "LSMinimumSystemVersionByArchitecture"].compactMap { key in
+            plist[key].map { (key, InfoPlistParser.describe($0)) }
+        }
+        return ComponentDetails(executablePath: executable.map { String($0.path.dropFirst(root.count)) },
+                                architectures: slices.map(\.architecture), dependencies: dependencies,
+                                entitlements: signing.entitlements.map { InfoPlistParser.flatten($0) } ?? [],
+                                minimumOS: minimumOS, signatureState: signing.state)
+    }
+
     static func scan(parent: URL, candidates: [URL], directorySizes: [String: UInt64], mainApp: URL?) -> SubBundleScanResult {
         let root = parent.resolvingSymlinksInPath().standardizedFileURL.path + "/"
         let mainPath = mainApp?.resolvingSymlinksInPath().standardizedFileURL.path

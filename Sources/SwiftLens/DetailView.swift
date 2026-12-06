@@ -7,6 +7,7 @@ struct DetailView: View {
     @EnvironmentObject private var appState: AppState
     @State private var searchText: String = ""
     @State private var searchDestination: DetailAnchor?
+    @State private var selectedComponent: SubBundle?
     @FocusState private var searchFocused: Bool
 
     /// 顶部状态对应的目标位置锚点。
@@ -65,6 +66,9 @@ struct DetailView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .navigationTitle(info.displayName ?? info.bundleName ?? info.bundleURL.lastPathComponent)
+            .sheet(item: $selectedComponent) { component in
+                componentInspector(component)
+            }
             .onReceive(NotificationCenter.default.publisher(for: .focusSearch)) { _ in
                 searchFocused = true
             }
@@ -523,9 +527,8 @@ struct DetailView: View {
     }
 
     // MARK: 依赖库
-    private var dependenciesSection: some View {
-        let dep = info.dependencies
-        return SectionView(L10n.t(.dependencies), subtitle: dep.map { "\($0.total)" } ?? "—") {
+    private func dependencySection(_ dep: DependencyInfo?) -> some View {
+        SectionView(L10n.t(.dependencies), subtitle: dep.map { "\($0.total)" } ?? "—") {
             if let dep {
                 RowView(key: L10n.t(.depTotal), value: "\(dep.total)")
                 RowView(key: L10n.t(.depSystem), value: "\(dep.systemCount)")
@@ -567,6 +570,8 @@ struct DetailView: View {
             }
         }
     }
+
+    private var dependenciesSection: some View { dependencySection(info.dependencies) }
 
     private func sortedDependencies(_ dep: DependencyInfo) -> [DependencyInfo.Entry] {
         dep.entries.sorted {
@@ -628,6 +633,27 @@ struct DetailView: View {
                 .help(entry.resolvedPath ?? entry.path)
             Spacer()
                 Badge(text: L10n.t(entry.status.label), color: dependencyColor(entry))
+            }
+        }
+    }
+
+    private func componentInspector(_ component: SubBundle) -> some View {
+        let parent = info.bundleURL
+        let bookmark = appState.currentAppBookmark
+        return ComponentInspector(parent: parent, bookmark: bookmark, component: component) { details in
+            SectionView(L10n.t(.componentDetails)) {
+                RowView(key: L10n.t(.signState), value: details.signatureState.localizedName)
+                if let path = details.executablePath { RowView(key: "CFBundleExecutable", value: path) }
+                ForEach(details.minimumOS, id: \.0) { row in RowView(key: row.0, value: row.1) }
+                ForEach(Array(details.architectures.enumerated()), id: \.offset) { _, arch in
+                    RowView(key: arch.name, value: arch.builds.map { "\($0.platform) · minos: \($0.minOS ?? "—")" }.joined(separator: "\n"))
+                }
+            }
+            Text(L10n.t(.componentDependencyScope)).font(.caption).foregroundStyle(.secondary)
+            dependencySection(details.dependencies)
+            SectionView(L10n.t(.entitlements), subtitle: "\(details.entitlements.count)") {
+                if details.entitlements.isEmpty { PlaceholderRow(text: "—") }
+                ForEach(details.entitlements, id: \.0) { row in RowView(key: row.0, value: row.1) }
             }
         }
     }
@@ -1246,6 +1272,8 @@ struct DetailView: View {
                                     .foregroundStyle(.orange)
                                     .padding(.leading, 28)
                             }
+                            Button(L10n.t(.componentDetails)) { selectedComponent = sub }
+                                .buttonStyle(.link).font(.caption)
                         }
                         .padding(8)
                         .background(RoundedRectangle(cornerRadius: 6).fill(.quaternary.opacity(0.3)))
@@ -1713,6 +1741,58 @@ struct DetailView: View {
 }
 
 // MARK: - Badge
+private struct ComponentInspector<Content: View>: View {
+    let parent: URL
+    let bookmark: Data?
+    let component: SubBundle
+    @ViewBuilder let content: (ComponentDetails) -> Content
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var details: ComponentDetails?
+    @State private var finished = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(component.relativePath).font(.headline).textSelection(.enabled)
+                Spacer()
+                Button(L10n.t(.close)) { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            if let details {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) { content(details) }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else if finished {
+                Label(L10n.t(.componentUnreadable), systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+            } else {
+                ProgressView(L10n.t(.componentLoading))
+            }
+        }
+        .padding(20)
+        .frame(width: 720, height: 560, alignment: .topLeading)
+        .onAppear {
+            let path = component.relativePath
+            let kind = component.kind
+            DispatchQueue.global(qos: .userInitiated).async {
+                var stale = false
+                let root = bookmark.flatMap {
+                    try? URL(resolvingBookmarkData: $0, options: [.withSecurityScope, .withoutUI],
+                             relativeTo: nil, bookmarkDataIsStale: &stale)
+                } ?? parent
+                let access = root.startAccessingSecurityScopedResource()
+                let result = SubBundleScanner.inspect(parent: root, path: path, kind: kind)
+                if access { root.stopAccessingSecurityScopedResource() }
+                DispatchQueue.main.async {
+                    details = result
+                    finished = true
+                }
+            }
+        }
+    }
+}
+
 struct Badge: View {
     let text: String
     let color: Color

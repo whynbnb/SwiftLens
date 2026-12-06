@@ -201,6 +201,10 @@ enum L10n {
         case signatureResourceSideband
         case signatureResourceRecursive
         case signatureFailedComponent
+        case componentDetails
+        case componentDependencyScope
+        case componentUnreadable
+        case componentLoading
         case cmpBundleFiles
         case cmpContentUnverified
         case cmpUnreadableApp
@@ -669,6 +673,8 @@ enum L10n {
         .signatureResourceAltered: "封签不匹配的资源", .signatureResourceMissing: "缺失的封签资源",
         .signatureResourceSideband: "附加数据无效的资源", .signatureResourceRecursive: "递归引用的资源",
         .signatureFailedComponent: "验签失败的组件",
+        .componentDetails: "组件详情", .componentDependencyScope: "仅分析直接依赖。需要宿主加载上下文的路径可能无法验证。",
+        .componentUnreadable: "无法读取组件。请重新扫描应用。", .componentLoading: "正在分析组件…",
         .cmpBundleFiles: "包内文件差异", .cmpContentUnverified: "文件内容未验证",
         .cmpFilterPlaceholder: "筛选差异项…",
         .cmpIdentity: "基本信息", .cmpSize: "体积与构成", .cmpStructure: "结构变化",
@@ -995,6 +1001,8 @@ enum L10n {
         .signatureResourceAltered: "Modified sealed resource", .signatureResourceMissing: "Missing sealed resource",
         .signatureResourceSideband: "Resource with invalid sideband data", .signatureResourceRecursive: "Recursively referenced resource",
         .signatureFailedComponent: "Component that failed validation",
+        .componentDetails: "Component Details", .componentDependencyScope: "Direct dependencies only. Paths that depend on the host’s load context may be unverified.",
+        .componentUnreadable: "Could not read the component. Rescan the app.", .componentLoading: "Analyzing component…",
         .cmpBundleFiles: "Bundle file differences", .cmpContentUnverified: "File contents unverified",
         .cmpFilterPlaceholder: "Filter differences…",
         .cmpIdentity: "Identity & basics", .cmpSize: "Size & composition", .cmpStructure: "Structure changes",

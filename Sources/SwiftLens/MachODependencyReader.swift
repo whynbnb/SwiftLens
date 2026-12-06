@@ -78,8 +78,13 @@ struct DependencyInfo {
 
 enum MachODependencyReader {
     static func read(executable: URL, slices: [ArchitectureReader.Slice]) -> DependencyInfo? {
+        read(image: executable, processExecutable: executable, slices: slices)
+    }
+
+    static func read(image: URL, processExecutable: URL?, slices: [ArchitectureReader.Slice]) -> DependencyInfo? {
         guard !slices.isEmpty else { return nil }
-        let execDirectory = executable.deletingLastPathComponent()
+        let loaderDirectory = image.deletingLastPathComponent()
+        let execDirectory = processExecutable?.deletingLastPathComponent()
         var references: [String: [DependencyInfo.Reference]] = [:]
         var runPaths: [DependencyInfo.RunPaths] = []
         var architecturesByPath: [URL: [ArchitectureReader.ArchInfo]] = [:]
@@ -90,7 +95,7 @@ enum MachODependencyReader {
                 let result: (DependencyInfo.Entry.Status, String?, String?)
                 if isSystemPath(library.path) {
                     result = (.system, nil, nil)
-                } else if let match = resolve(library.path, execDirectory: execDirectory, rpaths: slice.rpaths) {
+                } else if let match = resolve(library.path, loaderDirectory: loaderDirectory, execDirectory: execDirectory, rpaths: slice.rpaths) {
                     let url = match.url.resolvingSymlinksInPath()
                     let available = architecturesByPath[url] ?? ArchitectureReader.readExecutable(at: url)
                     architecturesByPath[url] = available
@@ -102,7 +107,8 @@ enum MachODependencyReader {
                     }
                     result = (status, match.url.path, match.rpath)
                 } else {
-                    result = (.missing, nil, nil)
+                    let requiresHost = processExecutable == nil && (library.path.hasPrefix("@rpath/") || library.path.hasPrefix("@executable_path/"))
+                    result = (requiresHost ? .unverified : .missing, nil, nil)
                 }
                 references[library.path, default: []].append(.init(
                     architecture: architecture.name, kind: .init(command: library.command),
@@ -127,12 +133,12 @@ enum MachODependencyReader {
         ["/usr/lib/", "/System/Library/", "/System/iOSSupport/"].contains { path.hasPrefix($0) }
     }
 
-    private static func resolve(_ path: String, execDirectory: URL, rpaths: [String]) -> (url: URL, rpath: String?)? {
+    private static func resolve(_ path: String, loaderDirectory: URL, execDirectory: URL?, rpaths: [String]) -> (url: URL, rpath: String?)? {
         func expand(_ path: String) -> URL? {
-            for prefix in ["@executable_path", "@loader_path"] {
-                if path == prefix { return execDirectory }
+            for (prefix, directory) in [("@executable_path", execDirectory), ("@loader_path", loaderDirectory)] {
+                if path == prefix { return directory }
                 if path.hasPrefix(prefix + "/") {
-                    return execDirectory.appendingPathComponent(String(path.dropFirst(prefix.count + 1))).standardizedFileURL
+                    return directory?.appendingPathComponent(String(path.dropFirst(prefix.count + 1))).standardizedFileURL
                 }
             }
             return path.hasPrefix("/") ? URL(fileURLWithPath: path).standardizedFileURL : nil
