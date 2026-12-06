@@ -117,9 +117,14 @@ enum AppComparator {
         let newExec = clean(new.executableName)?.lowercased()
         let execSame = oldExec != nil && oldExec == newExec
 
-        let oldCert = clean(old.codeSign.authorities.first)?.lowercased()
-        let newCert = clean(new.codeSign.authorities.first)?.lowercased()
+        let oldCert = old.codeSign.certificates.first?.sha256
+        let newCert = new.codeSign.certificates.first?.sha256
         let certSame = oldCert != nil && oldCert == newCert
+        let teamsConflict = oldTeam != nil && newTeam != nil && !teamSame
+        let signedIDSame = old.codeSign.validity == .valid && new.codeSign.validity == .valid
+            && old.codeSign.identifier != nil && old.codeSign.identifier == new.codeSign.identifier
+        let genericExecutables: Set<String> = ["app", "application", "launcher", "main", "run", "start", "electron", "java", "python", "executable", "bootstrap"]
+        let distinctiveExecutable = execSame && oldExec.map { !genericExecutables.contains($0) } == true
 
         let structure = structureOverlap(old: old, new: new)
 
@@ -147,10 +152,10 @@ enum AppComparator {
             concerns.append(L10n.t(.cmpConcernName))
         }
 
-        if execSame {
+        if distinctiveExecutable {
             score += 25
             evidence.append(L10n.t(.cmpEvidenceExec))
-        } else {
+        } else if !execSame {
             concerns.append(L10n.t(.cmpConcernExec))
         }
 
@@ -174,12 +179,13 @@ enum AppComparator {
         }
 
         score = min(bundleIDSame ? 100 : 95, score)
-        // 可执行文件名相同通常意味着应用被改名 / 换了 Bundle ID，仍允许对比
-        let same = bundleIDSame || score >= 35 || (nameSame && execSame) || execSame
         let level: SoftwareMatchLevel
-        if bundleIDSame || score >= 50 {
+        if teamsConflict {
+            score = min(score, 49)
+            level = .uncertain
+        } else if bundleIDSame || (score >= 50 && (nameSame || distinctiveExecutable)) || (signedIDSame && certSame) {
             level = .confirmed
-        } else if same {
+        } else if distinctiveExecutable || (score >= 35 && (nameSame || structure.common > 0)) {
             level = .likely
         } else {
             level = .uncertain
@@ -208,7 +214,8 @@ enum AppComparator {
         for dep in info.dependencies?.entries ?? [] where dep.status != .system {
             set.insert("dep:" + (dep.path as NSString).lastPathComponent.lowercased())
         }
-        for manifest in info.privacyManifests {
+        for manifest in info.privacyManifests where manifest.path != "Contents/Resources/PrivacyInfo.xcprivacy"
+            && manifest.path != "PrivacyInfo.xcprivacy" {
             set.insert("privacy:" + manifest.path.lowercased())
         }
         for agent in info.launchAgents {
@@ -223,8 +230,8 @@ enum AppComparator {
 
     private static func tokenSimilarity(_ a: String, _ b: String) -> Double {
         guard !a.isEmpty, !b.isEmpty else { return 0 }
-        let sa = Set(a.map(String.init))
-        let sb = Set(b.map(String.init))
+        let sa = Set(zip(a, a.dropFirst()).map { String([$0, $1]) })
+        let sb = Set(zip(b, b.dropFirst()).map { String([$0, $1]) })
         let inter = sa.intersection(sb).count
         let union = sa.union(sb).count
         return union == 0 ? 0 : Double(inter) / Double(union)
@@ -285,34 +292,36 @@ enum AppComparator {
 
     private static func sizeSection(old: AppInfo, new: AppInfo) -> DiffSection {
         var items: [DiffItem] = []
-        items.append(row(L10n.t(.totalSize),
-                         ByteSize.string(old.fileSize), ByteSize.string(new.fileSize)))
+        items.append(sizeItem(label: L10n.t(.totalSize), old: old.fileSize, new: new.fileSize))
         items.append(row(L10n.t(.cmpFileCount),
                          "\(old.bundleTree.totalFiles)", "\(new.bundleTree.totalFiles)"))
 
         let oldMap = Dictionary(uniqueKeysWithValues: old.sizeBreakdown.map { ($0.name, $0.size) })
         let newMap = Dictionary(uniqueKeysWithValues: new.sizeBreakdown.map { ($0.name, $0.size) })
         let names = Set(oldMap.keys).union(newMap.keys).sorted { lhs, rhs in
-            max(oldMap[lhs] ?? 0, newMap[lhs] ?? 0) > max(oldMap[rhs] ?? 0, newMap[rhs] ?? 0)
+            let left = max(oldMap[lhs] ?? 0, newMap[lhs] ?? 0)
+            let right = max(oldMap[rhs] ?? 0, newMap[rhs] ?? 0)
+            return left == right ? lhs < rhs : left > right
         }
         for name in names {
             let o = oldMap[name]
             let n = newMap[name]
-            items.append(item(label: name,
-                              old: o.map(ByteSize.string),
-                              new: n.map(ByteSize.string)))
+            items.append(sizeItem(label: name, old: o, new: n))
         }
         return DiffSection(id: "size", title: L10n.t(.cmpSize), items: items)
     }
 
     private static func architectureSection(old: AppInfo, new: AppInfo) -> DiffSection {
-        let oldMap = Dictionary(uniqueKeysWithValues: old.architectures.map { ($0.name, $0) })
-        let newMap = Dictionary(uniqueKeysWithValues: new.architectures.map { ($0.name, $0) })
+        let oldMap = Dictionary(grouping: old.architectures, by: \.name)
+        let newMap = Dictionary(grouping: new.architectures, by: \.name)
         let names = Array(Set(oldMap.keys).union(newMap.keys)).sorted()
         var items: [DiffItem] = []
         for name in names {
-            let o = oldMap[name].map { "\($0.minOSVersion ?? "—") · \($0.sdkVersion ?? "—")" }
-            let n = newMap[name].map { "\($0.minOSVersion ?? "—") · \($0.sdkVersion ?? "—")" }
+            func describe(_ slices: [ArchitectureReader.ArchInfo]) -> String {
+                slices.map { "\($0.minOSVersion ?? "—") · \($0.sdkVersion ?? "—") · \($0.fileSize) \(L10n.t(.bytesUnit))" }.joined(separator: "\n")
+            }
+            let o = oldMap[name].map(describe)
+            let n = newMap[name].map(describe)
             items.append(item(label: name, old: o, new: n))
         }
         return DiffSection(id: "arch", title: L10n.t(.architectures), items: items)
@@ -352,15 +361,13 @@ enum AppComparator {
     }
 
     private static func entitlementsSection(old: AppInfo, new: AppInfo) -> DiffSection {
-        let oldFlat = old.codeSign.entitlements.map { InfoPlistParser.flatten($0) } ?? []
-        let newFlat = new.codeSign.entitlements.map { InfoPlistParser.flatten($0) } ?? []
         return flatSection(id: "entitlements", title: L10n.t(.entitlements),
-                           old: oldFlat, new: newFlat)
+                           old: old.codeSign.entitlements ?? [:], new: new.codeSign.entitlements ?? [:])
     }
 
     private static func plistSection(old: AppInfo, new: AppInfo) -> DiffSection {
         flatSection(id: "plist", title: L10n.t(.cmpPlist),
-                    old: old.flatRows, new: new.flatRows)
+                    old: old.rawInfoPlist, new: new.rawInfoPlist)
     }
 
     private static func documentTypeSection(old: AppInfo, new: AppInfo) -> DiffSection {
@@ -417,15 +424,30 @@ enum AppComparator {
     // MARK: 辅助
 
     private static func flatSection(id: String, title: String,
-                                    old: [(String, String)],
-                                    new: [(String, String)]) -> DiffSection {
-        let oldMap = Dictionary(uniqueKeysWithValues: old)
-        let newMap = Dictionary(uniqueKeysWithValues: new)
-        var items: [DiffItem] = []
-        for key in Set(oldMap.keys).union(newMap.keys).sorted() {
-            items.append(item(label: key, old: oldMap[key], new: newMap[key]))
-        }
+                                    old: [String: Any], new: [String: Any]) -> DiffSection {
+        let oldMap = InfoPlistParser.comparisonValues(old)
+        let newMap = InfoPlistParser.comparisonValues(new)
+        let items = Set(oldMap.keys).union(newMap.keys).map { key in
+            let before = oldMap[key]
+            let after = newMap[key]
+            func serialized(_ value: Any) -> Data? {
+                try? PropertyListSerialization.data(fromPropertyList: [value], format: .binary, options: 0)
+            }
+            let equal = before.flatMap(serialized) == after.flatMap(serialized)
+            return item(label: InfoPlistParser.comparisonLabel(key),
+                        old: before.map(InfoPlistParser.comparisonDisplay),
+                        new: after.map(InfoPlistParser.comparisonDisplay), equal: equal)
+        }.sorted { $0.label < $1.label }
         return DiffSection(id: id, title: title, items: items)
+    }
+
+    private static func sizeItem(label: String, old: UInt64?, new: UInt64?) -> DiffItem {
+        func display(_ size: UInt64) -> String {
+            let human = ByteSize.string(size)
+            guard size >= 1_000 else { return human }
+            return "\(human) (\(size) \(L10n.t(.bytesUnit)))"
+        }
+        return item(label: label, old: old.map(display), new: new.map(display), equal: old == new)
     }
 
     private static func roles(in info: AppInfo) -> Set<BundleRole> {
@@ -457,6 +479,9 @@ enum AppComparator {
             }
             if let role = type["CFBundleTypeRole"] as? String {
                 parts.append(role)
+            }
+            for field in ["LSHandlerRank", "CFBundleTypeIconFile", "LSTypeIsPackage"] {
+                if let value = type[field] { parts.append("\(field): \(InfoPlistParser.describe(value))") }
             }
             map[key] = parts.joined(separator: " · ")
         }
@@ -492,7 +517,7 @@ enum AppComparator {
         var parts: [String] = []
         if !manifest.accessedAPIs.isEmpty {
             parts.append("\(L10n.t(.privacyAccessedAPIs)): "
-                + manifest.accessedAPIs.map(\.type).joined(separator: ", "))
+                 + manifest.accessedAPIs.map { "\($0.type): \($0.reasons.sorted().joined(separator: ", "))" }.sorted().joined(separator: " · "))
         }
         if let tracking = manifest.tracking {
             parts.append("\(L10n.t(.privacyTracking)): \(yesNo(tracking))")
@@ -512,15 +537,13 @@ enum AppComparator {
         item(label: label, old: old, new: new)
     }
 
-    private static func item(label: String, old: String?, new: String?) -> DiffItem {
-        let o = clean(old)
-        let n = clean(new)
+    private static func item(label: String, old o: String?, new n: String?, equal: Bool? = nil) -> DiffItem {
         let kind: DiffKind
         switch (o, n) {
         case (nil, nil):   kind = .unchanged
         case (nil, _):     kind = .added
         case (_, nil):     kind = .removed
-        case let (o?, n?): kind = o == n ? .unchanged : .changed
+        case let (o?, n?): kind = (equal ?? (o == n)) ? .unchanged : .changed
         }
         return DiffItem(id: label, label: label, oldValue: o, newValue: n, kind: kind)
     }

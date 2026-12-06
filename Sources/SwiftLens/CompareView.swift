@@ -12,6 +12,7 @@ struct CompareView: View {
     @State private var oldInfo: AppInfo?
     @State private var newInfo: AppInfo?
     @State private var isLoading = false
+    @State private var failedURL: URL?
     @State private var loadToken: UInt = 0
     @State private var forceCompare = false
     @State private var showUnchanged = false
@@ -26,6 +27,9 @@ struct CompareView: View {
                 slotsRow
                 if isLoading {
                     loadingCard
+                } else if let failedURL {
+                    Label("\(L10n.t(.cmpUnreadableApp)): \(failedURL.lastPathComponent)", systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
                 } else if let comparison {
                     summaryCard(comparison)
                     if comparison.match.level == .uncertain && !forceCompare {
@@ -50,11 +54,10 @@ struct CompareView: View {
         .frame(minWidth: 980, minHeight: 660)
         .navigationTitle(L10n.t(.compareWindowTitle))
         .onAppear { prefillFromMainWindow() }
-        .onChange(of: oldURL) { _, _ in reload() }
-        .onChange(of: newURL) { _, _ in reload() }
+        .onChange(of: [oldURL, newURL]) { _, _ in reload() }
         .onChange(of: appState.language) { _, _ in rebuildComparison() }
         .onChange(of: appState.currentAppURL) { _, url in
-            if newURL == nil, let url { newURL = url }
+            if newURL == nil, let url { newURL = readingTarget(for: url) }
         }
     }
 
@@ -238,7 +241,8 @@ struct CompareView: View {
             return items.isEmpty ? nil : (section, items)
         }
         if visible.isEmpty {
-            Text(L10n.t(.cmpNoChanges))
+            Text(L10n.t(filter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || cmp.changedCount == 0
+                        ? .cmpNoChanges : .cmpNoResults))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .padding(16)
@@ -329,38 +333,40 @@ struct CompareView: View {
         guard !didPrefill else { return }
         didPrefill = true
         if newURL == nil, let current = appState.currentAppURL {
-            newURL = current
+            newURL = readingTarget(for: current)
         }
     }
 
     private func reload() {
+        loadToken &+= 1
+        let token = loadToken
+        oldInfo = nil
+        newInfo = nil
+        comparison = nil
+        failedURL = nil
         guard let old = oldURL, let new = newURL else {
-            oldInfo = nil
-            newInfo = nil
-            comparison = nil
             isLoading = false
             return
         }
-        loadToken &+= 1
-        let token = loadToken
         isLoading = true
-        comparison = nil
-        // 预填自「最近打开」的 URL 没有长期读取权限，这里用主窗口留下的书签恢复
-        let oldTarget = readingTarget(for: old)
-        let newTarget = readingTarget(for: new)
         DispatchQueue.global(qos: .userInitiated).async {
-            let oldAccess = oldTarget.startAccessingSecurityScopedResource()
-            let newAccess = newTarget.startAccessingSecurityScopedResource()
-            let loadedOld = AppInfoLoader.load(url: oldTarget)
-            let loadedNew = AppInfoLoader.load(url: newTarget)
-            if oldAccess { oldTarget.stopAccessingSecurityScopedResource() }
-            if newAccess { newTarget.stopAccessingSecurityScopedResource() }
+            func load(_ url: URL) -> AppInfo? {
+                let access = url.startAccessingSecurityScopedResource()
+                defer { if access { url.stopAccessingSecurityScopedResource() } }
+                return AppInfoLoader.loadForComparison(url: url)
+            }
+            let loadedOld = load(old)
+            let loadedNew = loadedOld == nil ? nil : load(new)
             DispatchQueue.main.async {
-                guard token == loadToken else { return }
+                guard token == loadToken, oldURL == old, newURL == new else { return }
+                isLoading = false
+                guard let loadedOld, let loadedNew else {
+                    failedURL = loadedOld == nil ? old : new
+                    return
+                }
                 oldInfo = loadedOld
                 newInfo = loadedNew
                 comparison = AppComparator.compare(old: loadedOld, new: loadedNew)
-                isLoading = false
             }
         }
     }
@@ -372,7 +378,7 @@ struct CompareView: View {
         else { return url }
         var stale = false
         return (try? URL(resolvingBookmarkData: data,
-                         options: [.withSecurityScope],
+                         options: [.withSecurityScope, .withoutUI],
                          relativeTo: nil,
                          bookmarkDataIsStale: &stale)) ?? url
     }

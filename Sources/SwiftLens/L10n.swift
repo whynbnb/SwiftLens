@@ -177,6 +177,8 @@ enum L10n {
         case cmpCaution
         case cmpShowUnchanged
         case cmpNoChanges
+        case cmpNoResults
+        case cmpUnreadableApp
         case cmpFilterPlaceholder
         case cmpIdentity
         case cmpSize
@@ -624,6 +626,7 @@ enum L10n {
         .cmpChangedUnit: "处变化", .cmpDifferences: "处差异", .cmpSizeDelta: "体积变化",
         .cmpCaution: "差异较大：可能是大版本更新，也可能不是同一软件，请结合判定依据确认。",
         .cmpShowUnchanged: "显示未变化项", .cmpNoChanges: "两个版本在已检查的项目中没有差异",
+        .cmpNoResults: "没有符合筛选条件的项目", .cmpUnreadableApp: "无法读取此应用的 Info.plist",
         .cmpFilterPlaceholder: "筛选差异项…",
         .cmpIdentity: "基本信息", .cmpSize: "体积与构成", .cmpStructure: "结构变化",
         .cmpPlist: "Info.plist 差异", .cmpFileCount: "文件数", .cmpSandbox: "沙盒",
@@ -932,6 +935,7 @@ enum L10n {
         .cmpChangedUnit: "changed", .cmpDifferences: "Differences", .cmpSizeDelta: "Size change",
         .cmpCaution: "Large differences: could be a major update, or a different app. Check the evidence before trusting the result.",
         .cmpShowUnchanged: "Show unchanged", .cmpNoChanges: "No differences in the checked items",
+        .cmpNoResults: "No items match the filter", .cmpUnreadableApp: "Could not read this app’s Info.plist",
         .cmpFilterPlaceholder: "Filter differences…",
         .cmpIdentity: "Identity & basics", .cmpSize: "Size & composition", .cmpStructure: "Structure changes",
         .cmpPlist: "Info.plist diff", .cmpFileCount: "Files", .cmpSandbox: "Sandbox",

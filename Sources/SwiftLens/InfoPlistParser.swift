@@ -62,7 +62,7 @@ enum InfoPlistParser {
             return arr.map { describe($0) }.joined(separator: ", ")
         }
         if let dict = value as? [String: Any] {
-            return dict.map { "\($0.key): \(describe($0.value))" }.joined(separator: ", ")
+            return dict.sorted { $0.key < $1.key }.map { "\($0.key): \(describe($0.value))" }.joined(separator: ", ")
         }
         return String(describing: value)
     }
@@ -93,5 +93,49 @@ enum InfoPlistParser {
             }
         }
         return rows
+    }
+
+    enum PathComponent: Hashable {
+        case key(String)
+        case index(Int)
+    }
+
+    /// 保留原始路径和属性列表类型；展示文本不参与相等性判断。
+    static func comparisonValues(_ dict: [String: Any]) -> [[PathComponent]: Any] {
+        var values: [[PathComponent]: Any] = [:]
+        func visit(_ value: Any, at path: [PathComponent]) {
+            if let children = value as? [String: Any], !children.isEmpty {
+                for (key, child) in children { visit(child, at: path + [.key(key)]) }
+            } else if let children = value as? [Any], children.contains(where: { $0 is [String: Any] || $0 is [Any] }) {
+                for (index, child) in children.enumerated() { visit(child, at: path + [.index(index)]) }
+            } else {
+                values[path] = value
+            }
+        }
+        for (key, value) in dict { visit(value, at: [.key(key)]) }
+        return values
+    }
+
+    static func comparisonLabel(_ path: [PathComponent]) -> String {
+        path.reduce(into: "") { label, part in
+            switch part {
+            case .index(let index): label += "[\(index)]"
+            case .key(let key):
+                if key.isEmpty || key.contains(".") || key.contains("[") || key.contains("]") || key.contains("\"") {
+                    label += "[\(String(reflecting: key))]"
+                } else {
+                    label += label.isEmpty ? key : ".\(key)"
+                }
+            }
+        }
+    }
+
+    static func comparisonDisplay(_ value: Any) -> String {
+        if let data = value as? Data { return data.base64EncodedString().isEmpty ? "Data (0 bytes)" : "Base64: " + data.base64EncodedString() }
+        if let array = value as? [Any] { return "[" + array.map(comparisonDisplay).joined(separator: ", ") + "]" }
+        if let dict = value as? [String: Any], dict.isEmpty { return "{}" }
+        if let string = value as? String { return String(reflecting: string) }
+        if let date = value as? Date { return date.formatted(.iso8601.time(includingFractionalSeconds: true)) }
+        return describe(value)
     }
 }

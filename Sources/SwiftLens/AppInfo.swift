@@ -166,6 +166,16 @@ enum AppInfoLoader {
     static func load(url: URL) -> AppInfo {
         let plistURL = InfoPlistParser.plistURL(at: url)
         let plist = plistURL.flatMap(InfoPlistParser.read(at:))
+        return load(url: url, plistURL: plistURL, plist: plist)
+    }
+
+    static func loadForComparison(url: URL) -> AppInfo? {
+        guard let plistURL = InfoPlistParser.plistURL(at: url),
+              let plist = InfoPlistParser.read(at: plistURL) else { return nil }
+        return load(url: url, plistURL: plistURL, plist: plist)
+    }
+
+    private static func load(url: URL, plistURL: URL?, plist: (values: [String: Any], format: String)?) -> AppInfo {
         let rawPlist = plist?.values ?? [:]
         let rows = InfoPlistParser.flatten(rawPlist)
 
