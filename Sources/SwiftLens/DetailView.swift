@@ -222,8 +222,10 @@ struct DetailView: View {
             add(L10n.t(.launchAgents), item.label, item.relativePath, section: .launchItems)
         }
         let fileTitle = L10n.t(.bundleTree)
+        let roleTitles = Dictionary(uniqueKeysWithValues: BundleRole.allCases.map { ($0, $0.title) })
+        add(fileTitle, info.bundleURL.lastPathComponent, roleTitles[.bundleRoot] ?? "", file: "")
         for entry in info.bundleTree.entries {
-            add(fileTitle, entry.path, "", file: entry.path)
+            add(fileTitle, entry.path, entry.role.flatMap { roleTitles[$0] } ?? "", file: entry.path)
         }
         return (out, total)
     }
@@ -256,7 +258,8 @@ struct DetailView: View {
                                     }
                                     if let file = entry.file {
                                         Button(L10n.t(.revealInFinder)) {
-                                            NSWorkspace.shared.activateFileViewerSelecting([info.bundleURL.appendingPathComponent(file)])
+                                            let url = file.isEmpty ? info.bundleURL : info.bundleURL.appendingPathComponent(file)
+                                            NSWorkspace.shared.activateFileViewerSelecting([url])
                                         }.buttonStyle(.link).font(.caption)
                                     }
                                 }

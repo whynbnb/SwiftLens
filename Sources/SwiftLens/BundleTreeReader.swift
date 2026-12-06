@@ -177,8 +177,8 @@ struct BundleTree {
         var id: String { path }
         let path: String
         let size: UInt64?
-        let isDirectory: Bool
         let isRegularFile: Bool
+        let role: BundleRole?
     }
 }
 
@@ -264,10 +264,10 @@ enum BundleTreeReader {
                 let isRegularFile = values?.isRegularFile == true && !isLink
                 let fileSize = values?.fileSize.map { UInt64(max(0, $0)) }
                 if isRegularFile && fileSize == nil { scanComplete = false }
+                let role = roleFor(rel: rel, name: fileURL.lastPathComponent, isDirectory: isDirectory, executableName: executableName)
                 entries.append(.init(path: rel, size: isDirectory ? nil : fileSize,
-                                     isDirectory: isDirectory, isRegularFile: isRegularFile))
-                if let role = roleFor(rel: rel, name: fileURL.lastPathComponent, isDirectory: isDirectory,
-                                      executableName: executableName) { roles.insert(role) }
+                                     isRegularFile: isRegularFile, role: role))
+                if let role { roles.insert(role) }
                 let parent = fileURL.deletingLastPathComponent().lastPathComponent
                 if (isDirectory && (componentExtensions.contains(fileURL.pathExtension.lowercased()) || componentDirectories.contains(parent)))
                     || (!isDirectory && ["Helpers", "LaunchServices", "LoginItems"].contains(parent)) {
