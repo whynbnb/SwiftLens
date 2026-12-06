@@ -17,7 +17,7 @@
 
 一个用 Swift / SwiftUI / SPM 编写的原生 macOS `.app` 信息查看器。把任意 `.app` 拖到窗口里，SwiftLens 会在一个可滚动的报告中一次性展开它的身份、签名、隔离状态、架构、entitlements、内嵌子 bundle 以及数十个其它 Info.plist 字段。
 
-**SwiftLens 自身运行在 App Sandbox 沙盒中** —— 它从不调用 `codesign` / `spctl` 等子进程，从不申请读取其它 app 文件的权限，也从不修改磁盘上的任何东西。所有签名数据、公证状态、entitlements 与隔离标记都只通过 Apple 的 Security framework 与 `getxattr` 读取。隔离属性的「移除」以 **复制命令到剪贴板** 形式提供 —— 你需要自己在终端粘贴运行；SwiftLens 不会替你清掉他人 app 的 xattr。
+**SwiftLens 运行在 App Sandbox 沙盒中**：只读检查用户选中的应用包，不调用 `codesign` / `spctl` 等子进程，也不修改被检查的应用包。签名信息和隔离标记通过 Apple 的 Security framework 与 `getxattr` 读取。移除隔离的命令可复制到剪贴板；发布基线保存在 SwiftLens 自己的 Application Support 目录中。
 
 > English version: [README.md](./README.md).
 
@@ -25,6 +25,10 @@
 
 ## 功能
 
+- **报告布局与导航** —— 「更多 ▸ 两列视图」可在主窗口切换单列与两列，并记住选择。报告顶部可「跳到分区」；「更多 ▸ 重新扫描」（`⌘R`）可刷新当前应用包。
+- **版本检查** —— 对比窗口汇总签名、权限声明、最低系统要求、隐私、组件与启动项的变化，支持复制 Markdown 或 JSON 报告，并按目录和文件列出体积增减。可一次拖入两个 `.app` 直接对比，也可从「最近打开」填充任一对比槽。
+- **发布基线** —— 「更多 ▸ 保存发布基线…」记录对比元数据和文件哈希。旧版应用被覆盖后，可在对比槽点击「打开基线…」或拖入 `.swiftlenssnapshot` 文件继续对比。
+- **检查详情** —— 内嵌组件可单独查看权限声明、各切片部署信息和直接依赖。主报告可按目标架构和 macOS 版本做静态兼容性检查，列出最大文件，以及 Security framework 提供的严格验签错误路径。
 - **拖入或选择**任意 `.app` bundle —— 单窗口即用即走，无列表。带竞态保护：拖入第二个 app 时若前一个还没扫完，旧结果不会覆盖新的。
 - **中英双语界面** —— 实时切换 English / 简体中文（跟随系统 / 中文 / English），无需重启；GUI 与 CLI 摘要全部本地化。
 - **顶部 header 徽章** —— 点击任意徽章跳转到对应分区：架构 / Agent-or-Background / iOS 移植 / 签名状态 / 有效性 / 公证 / 沙盒 / 隔离；应用名旁还带版本徽章。
@@ -58,7 +62,7 @@
 - **文件树** —— 可展开的 bundle 文件树，目录体积递归汇总，经典目录优先排序，标准路径带角色徽章和 ⓘ 悬浮说明。可在 `更多 ▸ 显示文件树` 或设置中隐藏，并记住选择。超大 bundle 的可见树最多 4,000 个节点，体积统计仍为完整值。
 - **经典结构帮助标签页** —— `帮助 ▸ 经典结构` 按「容器与代码 / 签名与元数据 / 资源与隐私」三组解释每个标准条目：`Contents/Info.plist`、`MacOS/<CFBundleExecutable>`、`Resources`、`Frameworks`、`SharedFrameworks`、`PlugIns`、`XPCServices`、`Library`、`_CodeSignature/CodeResources`、`PkgInfo`、`embedded.provisionprofile`、`PrivacyInfo.xcprivacy`、`*.lproj`、`Assets.car`、`*.icns`、`_MASReceipt/receipt` 以及 iOS 的 `Wrapper/` 布局。
 - **原始 `Info.plist`**（扁平化全键值）与 **合成的 `codesign -dvvv` 输出**，便于调试。plist 中 `Bool` 值正确显示为 `YES` / `NO`，而不再是 `1` / `0`。
-- **搜索与导出** —— 搜索框（`⌘F`）可过滤 Info.plist 键值、entitlements、子 bundle、隐私清单、依赖与启动项；支持 **复制 JSON**（CLI 亦可 `--json`）与 **复制 Entitlements XML**。
+- **搜索与导出** —— `⌘F` 搜索检查元数据和全包路径，包括被文件树折叠的条目；结果可跳到对应分区或在 Finder 中显示。支持复制检查报告 JSON（CLI 亦可 `--json`）与 Entitlements XML。
 - **最近打开** —— `更多 ▸ 最近打开`（二级菜单）保留最近 10 个 app，并实时标记有效性（有效 / 已失效 / 无效）；点击重新打开，支持移除单项与清空全部。设置中默认开启、可关闭；使用安全作用域书签，重启后仍可只读访问。
 - **帮助 sheet** —— 解释 header 上的每一个徽章（分发渠道与公证状态、沙盒、隔离、签名有效性、严格验证、Agent / Background / iOS 移植）；从 `更多 ▸ 帮助` 或菜单 `⌘?` 打开。
 - **原生设置窗口** —— 使用 macOS 标准 `Settings` scene，**通用** / **最近打开** 两个标签页：语言（跟随系统 / 中文 / English）、主题、最近打开记录（默认开启），通过 `@AppStorage` 持久化。

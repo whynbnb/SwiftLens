@@ -17,7 +17,7 @@
 
 A native macOS app — built with Swift / SwiftUI / SPM — for inspecting `.app` bundles. Drop any `.app` onto the window and SwiftLens unpacks its identity, signature, quarantine state, architectures, entitlements, embedded sub-bundles, and dozens of other Info.plist fields in a single, scrollable report.
 
-**SwiftLens itself runs inside the App Sandbox** — it never shells out to `codesign` / `spctl`, never asks for permission to read other apps' files, and never modifies anything on your disk. All signing data, notarization state, entitlements and quarantine flags are read through Apple's Security framework and `getxattr` only. A quarantine-removal **command is copied to your clipboard** so you can paste it into Terminal yourself — SwiftLens won't strip xattrs for you.
+**SwiftLens runs inside the App Sandbox** — it reads app bundles selected by the user, never launches `codesign` / `spctl`, and never modifies inspected bundles. Signing information and quarantine flags are read through Apple's Security framework and `getxattr`. A quarantine-removal command can be copied to the clipboard; saved baselines are stored in SwiftLens’s own Application Support directory.
 
 > 中文版说明请见 [README.zh-CN.md](./README.zh-CN.md).
 
@@ -25,6 +25,10 @@ A native macOS app — built with Swift / SwiftUI / SPM — for inspecting `.app
 
 ## Features
 
+- **Report layout and navigation** — switch between one and two columns with `More ▸ Two-column view`. The setting is remembered and applies to the main inspector. Use `Jump to Section` above the report and `More ▸ Rescan` (`⌘R`) to refresh the current bundle.
+- **Version review** — the comparison window highlights changes to signing, entitlements, system requirements, privacy, components and launch items. Copy the differences as Markdown or JSON, or see which directories and files account for the most growth or reduction. Drop two `.app` bundles into the main window to compare directly, or fill a comparison slot from Recent Apps.
+- **Release baselines** — use `More ▸ Save Release Baseline…` to capture comparison metadata and file hashes. In a comparison slot, choose `Open Baseline…` or drop the `.swiftlenssnapshot` file to compare after the original bundle is gone.
+- **Inspection details** — open a bundled component’s details to see entitlements, per-slice deployment metadata and direct dependencies. The main report can check a chosen architecture and macOS version, list the largest files and show paths reported by Security framework when strict validation fails.
 - **Drag-and-drop or pick** any `.app` bundle — instant, single-window, no project list. Race-condition safe: a token tag prevents the older scan from overwriting the newer one when you drag in a second app before the first finishes.
 - **Bilingual UI** — switches live between English and 简体中文 without an app relaunch (Follow system / 中文 / English); every GUI string and CLI line is localized.
 - **Top header badges** — click any badge to jump straight to the related section: architectures / Agent-or-Background / iOS port / signature state / validity / notarization / sandbox / quarantine, plus a version badge next to the app name.
@@ -58,7 +62,7 @@ A native macOS app — built with Swift / SwiftUI / SPM — for inspecting `.app
 - **File tree** — an expandable bundle tree with folder sizes aggregated recursively, standard folders sorted first and every classic path annotated with a role badge plus an ⓘ tooltip. Can be hidden from `More ▸ Show file tree` or Settings, and the choice is remembered. Very large bundles cap the visible tree at 4,000 nodes while keeping exact sizes.
 - **Classic structure help tab** — `Help ▸ Bundle Structure` documents every standard item in three groups (container & code, signature & metadata, resources & privacy): `Contents/Info.plist`, `MacOS/<CFBundleExecutable>`, `Resources`, `Frameworks`, `SharedFrameworks`, `PlugIns`, `XPCServices`, `Library`, `_CodeSignature/CodeResources`, `PkgInfo`, `embedded.provisionprofile`, `PrivacyInfo.xcprivacy`, `*.lproj`, `Assets.car`, `*.icns`, `_MASReceipt/receipt` and the iOS `Wrapper/` layout.
 - **Raw `Info.plist`** (full flattened key/value dump) and **synthesized `codesign -dvvv` output** for debugging. Plist `Bool` values now render as `YES` / `NO` instead of `1` / `0`.
-- **Search & export** — search bar with `⌘F` filters Info.plist keys, entitlements, sub-bundles, privacy manifests, dependencies and launch items; **Copy JSON** (also `--json` in CLI) and **Copy Entitlements XML**.
+- **Search & export** — `⌘F` searches metadata and paths across the bundle, including files omitted from the file tree. Results can jump to report sections or reveal files in Finder. Copy the inspection report as JSON (also available with `--json` in the CLI) or copy the entitlement XML.
 - **Recent apps** — `More ▸ Recent Apps` (second-level menu) keeps up to 10 apps with a live validity marker (valid / missing / invalid); click to reopen, remove a single entry, or clear all. Enabled by default in Settings and can be turned off; uses security-scoped bookmarks so read-only access survives relaunch.
 - **Help sheet** — explains every header badge (signing distribution and notarization, sandbox, quarantine, validity, strict validity, agent / background / iOS port) and how to interpret them; open it from `More ▸ Help` or the menu `⌘?`.
 - **Native Settings window** — standard macOS `Settings` scene with **General** / **Recent Apps** tabs: language (Follow system / 中文 / English), theme, and recent-apps recording (on by default), persisted via `@AppStorage`.
