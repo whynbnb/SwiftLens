@@ -75,7 +75,8 @@ struct AppComparison {
 
     var highlights: [DiffSection] {
         let identityFields: Set<String> = [
-            "CFBundleIdentifier", "LSMinimumSystemVersion", "TeamIdentifier", L10n.t(.signState),
+            "CFBundleIdentifier", "LSMinimumSystemVersion", "MinimumOSVersion", "LSMinimumSystemVersionByArchitecture",
+            L10n.t(.cmpEffectiveMinimumOS), "TeamIdentifier", L10n.t(.signState),
             L10n.t(.validity), L10n.t(.strictValidation), L10n.t(.distribution), L10n.t(.notarization),
             L10n.t(.stapledTicket), L10n.t(.cmpSandbox), L10n.t(.hardenedRuntime), L10n.t(.libraryValidation)
         ]
@@ -375,8 +376,21 @@ enum AppComparator {
         items.append(row("CFBundleExecutable", clean(old.executableName), clean(new.executableName)))
         items.append(row("LSApplicationCategoryType",
                          clean(old.applicationCategoryType), clean(new.applicationCategoryType)))
-        items.append(row("LSMinimumSystemVersion",
-                         clean(old.minimumOSVersion), clean(new.minimumOSVersion)))
+        let oldPlist = old.rawInfoPlist
+        let newPlist = new.rawInfoPlist
+        let oldMac = clean(oldPlist["LSMinimumSystemVersion"] as? String)
+        let newMac = clean(newPlist["LSMinimumSystemVersion"] as? String)
+        let oldIOS = clean(oldPlist["MinimumOSVersion"] as? String)
+        let newIOS = clean(newPlist["MinimumOSVersion"] as? String)
+        items.append(row("LSMinimumSystemVersion", oldMac, newMac))
+        items.append(row("MinimumOSVersion", oldIOS, newIOS))
+        let oldByArch = oldPlist["LSMinimumSystemVersionByArchitecture"] as? [String: String]
+        let newByArch = newPlist["LSMinimumSystemVersionByArchitecture"] as? [String: String]
+        items.append(row("LSMinimumSystemVersionByArchitecture", oldByArch.map(InfoPlistParser.comparisonDisplay),
+                         newByArch.map(InfoPlistParser.comparisonDisplay)))
+        if (oldMac == nil && oldIOS == nil) || (newMac == nil && newIOS == nil) {
+            items.append(row(L10n.t(.cmpEffectiveMinimumOS), clean(old.minimumOSVersion), clean(new.minimumOSVersion)))
+        }
         items.append(row("DTSDKName", clean(old.sdkVersion), clean(new.sdkVersion)))
         items.append(row("TeamIdentifier",
                           clean(old.signature.teamIdentifier), clean(new.signature.teamIdentifier)))

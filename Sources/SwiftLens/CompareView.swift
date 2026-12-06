@@ -43,7 +43,7 @@ struct CompareView: View {
                             cautionBanner
                         }
                         highlightsCard(comparison)
-                        sizeChangesCard(comparison.sizeChanges)
+                        sizeChangesCard(comparison)
                         controlsRow
                         sectionsView(comparison)
                     }
@@ -207,27 +207,44 @@ struct CompareView: View {
     }
 
     @ViewBuilder
-    private func sizeChangesCard(_ changes: AppComparison.SizeChanges) -> some View {
+    private func sizeChangesCard(_ comparison: AppComparison) -> some View {
+        let changes = comparison.sizeChanges
         if !changes.groups.isEmpty || !changes.growth.isEmpty || !changes.reductions.isEmpty {
             SectionView(L10n.t(.cmpSizeAttribution)) {
                 sizeChangeGroup(.cmpByDirectory, entries: changes.groups)
-                sizeChangeGroup(.cmpLargestGrowth, entries: changes.growth)
-                sizeChangeGroup(.cmpLargestReduction, entries: changes.reductions)
+                sizeChangeGroup(.cmpLargestGrowth, entries: changes.growth, relativeTo: liveBundleURL(newURL))
+                sizeChangeGroup(.cmpLargestReduction, entries: changes.reductions, relativeTo: liveBundleURL(oldURL))
             }
         }
     }
 
     @ViewBuilder
-    private func sizeChangeGroup(_ title: L10n.Key, entries: [AppComparison.SizeChanges.Entry]) -> some View {
+    private func sizeChangeGroup(_ title: L10n.Key, entries: [AppComparison.SizeChanges.Entry], relativeTo root: URL? = nil) -> some View {
         if !entries.isEmpty {
             DisclosureGroup(L10n.t(title)) {
                 ForEach(entries) { entry in
                     let sign = entry.delta > 0 ? "+" : "−"
-                    RowView(key: entry.path,
-                            value: "\(sign)\(ByteSize.string(entry.delta.magnitude)) (\(sign)\(entry.delta.magnitude) \(L10n.t(.bytesUnit)))")
+                    HStack {
+                        RowView(key: entry.path, value: "\(sign)\(ByteSize.string(entry.delta.magnitude))")
+                            .help("\(sign)\(entry.delta.magnitude) \(L10n.t(.bytesUnit))")
+                        if let root {
+                            Button {
+                                NSWorkspace.shared.activateFileViewerSelecting([root.appendingPathComponent(entry.path)])
+                            } label: {
+                                Image(systemName: "folder")
+                            }
+                            .help(L10n.t(.revealInFinder))
+                            .accessibilityLabel(L10n.t(.revealInFinder))
+                        }
+                    }
                 }
             }
         }
+    }
+
+    private func liveBundleURL(_ url: URL?) -> URL? {
+        guard let url, !isSnapshot(url) else { return nil }
+        return url
     }
 
     private func matchBadge(_ match: SoftwareMatchResult) -> some View {

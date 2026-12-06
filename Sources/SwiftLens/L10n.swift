@@ -185,6 +185,7 @@ enum L10n {
         case cmpNoChanges
         case cmpNoResults
         case cmpHighlights
+        case cmpEffectiveMinimumOS
         case cmpNoHighlights
         case cmpCopyReport
         case cmpCopyMarkdown
@@ -688,6 +689,7 @@ enum L10n {
         .cmpShowUnchanged: "显示未变化项", .cmpNoChanges: "两个版本在已检查的项目中没有差异",
         .cmpNoResults: "没有符合筛选条件的项目", .cmpUnreadableApp: "无法读取此应用的 Info.plist",
         .cmpHighlights: "重要变更", .cmpNoHighlights: "未发现重要变更，请参阅完整差异。",
+        .cmpEffectiveMinimumOS: "推断的最低系统版本",
         .cmpCopyReport: "复制对比报告", .cmpCopyMarkdown: "复制 Markdown", .cmpUnverifiedCount: "未验证项",
         .largestFiles: "最大文件（最多 15 项）", .cmpSizeAttribution: "体积变化来源",
         .cmpByDirectory: "按顶层目录统计", .cmpLargestGrowth: "增长最多的文件（最多 10 项）",
@@ -1027,6 +1029,7 @@ enum L10n {
         .cmpShowUnchanged: "Show unchanged", .cmpNoChanges: "No differences in the checked items",
         .cmpNoResults: "No items match the filter", .cmpUnreadableApp: "Could not read this app’s Info.plist",
         .cmpHighlights: "Key changes", .cmpNoHighlights: "No key changes found. See the full comparison.",
+        .cmpEffectiveMinimumOS: "Inferred minimum OS",
         .cmpCopyReport: "Copy comparison report", .cmpCopyMarkdown: "Copy Markdown", .cmpUnverifiedCount: "Unverified items",
         .largestFiles: "Largest files (up to 15)", .cmpSizeAttribution: "Where the size changed",
         .cmpByDirectory: "By top-level directory", .cmpLargestGrowth: "Largest file increases (up to 10)",
