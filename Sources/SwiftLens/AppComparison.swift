@@ -386,13 +386,22 @@ enum AppComparator {
     }
 
     private static func urlSchemeSection(old: AppInfo, new: AppInfo) -> DiffSection {
-        let oldSet = Set(old.urlSchemes)
-        let newSet = Set(new.urlSchemes)
+        func declarations(_ info: AppInfo) -> [String: [String]] {
+            var groups: [String: [String]] = [:]
+            for type in info.urlTypes {
+                let details = [type.name.map { "CFBundleURLName: \($0)" }, type.role.map { "CFBundleTypeRole: \($0)" }]
+                    .compactMap { $0 }.joined(separator: " · ")
+                for scheme in type.schemes { groups[scheme, default: []].append(details.isEmpty ? "✓" : details) }
+            }
+            return groups
+        }
+        let oldValues = declarations(old)
+        let newValues = declarations(new)
         var items: [DiffItem] = []
-        for scheme in oldSet.union(newSet).sorted() {
+        for scheme in Set(oldValues.keys).union(newValues.keys).sorted() {
             items.append(item(label: scheme,
-                              old: oldSet.contains(scheme) ? "✓" : nil,
-                              new: newSet.contains(scheme) ? "✓" : nil))
+                              old: oldValues[scheme]?.sorted().joined(separator: "\n"),
+                              new: newValues[scheme]?.sorted().joined(separator: "\n")))
         }
         return DiffSection(id: "urlSchemes", title: L10n.t(.urlSchemes), items: items)
     }
@@ -417,8 +426,12 @@ enum AppComparator {
     }
 
     private static func launchAgentSection(old: AppInfo, new: AppInfo) -> DiffSection {
-        let oldMap = Dictionary(uniqueKeysWithValues: old.launchAgents.map { ($0.relativePath, $0.label) })
-        let newMap = Dictionary(uniqueKeysWithValues: new.launchAgents.map { ($0.relativePath, $0.label) })
+        func details(_ item: LaunchAgentItem) -> String {
+            let rows = item.configurationRows.map { "\($0.0): \($0.1)" }
+            return ([item.label] + rows + (item.plist == nil ? [L10n.t(.unreadablePlaceholder)] : [])).joined(separator: "\n")
+        }
+        let oldMap = Dictionary(uniqueKeysWithValues: old.launchAgents.map { ($0.relativePath, details($0)) })
+        let newMap = Dictionary(uniqueKeysWithValues: new.launchAgents.map { ($0.relativePath, details($0)) })
         var items: [DiffItem] = []
         for path in Set(oldMap.keys).union(newMap.keys).sorted() {
             items.append(item(label: path, old: oldMap[path], new: newMap[path]))

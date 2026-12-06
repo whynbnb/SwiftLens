@@ -348,6 +348,9 @@ struct DetailView: View {
             RowView(key: "CFBundleInfoDictionaryVersion", value: info.infoDictionaryVersion ?? "—")
             RowView(key: "CFBundleDevelopmentRegion", value: info.developmentRegion ?? "—")
             if let v = info.principalClass { RowView(key: "NSPrincipalClass", value: v) }
+            ForEach(["CFBundleIconName", "CFBundleIconFile", "NSMainNibFile", "NSMainStoryboardFile"], id: \.self) { key in
+                if let value = info.rawInfoPlist[key] { RowView(key: key, value: InfoPlistParser.describe(value)) }
+            }
             if let v = info.humanReadableCopyright { RowView(key: "NSHumanReadableCopyright", value: v) }
             if !info.supportedPlatforms.isEmpty {
                 RowView(key: "CFBundleSupportedPlatforms", value: info.supportedPlatforms.joined(separator: ", "))
@@ -385,6 +388,9 @@ struct DetailView: View {
             }
             if let v = info.applicationCategoryType {
                 RowView(key: "LSApplicationCategoryType", value: v)
+            }
+            if let priority = info.rawInfoPlist["LSArchitecturePriority"] {
+                RowView(key: "LSArchitecturePriority", value: InfoPlistParser.describe(priority))
             }
             optionalBoolRow("LSRequiresAquaSystemAppearance", info.requiresAquaSystemAppearance)
             optionalBoolRow("NSHighResolutionCapable", info.highResolutionCapable)
@@ -607,11 +613,13 @@ struct DetailView: View {
     // MARK: URL Schemes
     private var urlSchemesSection: some View {
         SectionView(L10n.t(.urlSchemes), subtitle: "\(info.urlSchemes.count)") {
-            if info.urlSchemes.isEmpty {
+            if info.urlTypes.isEmpty {
                 PlaceholderRow(text: L10n.t(.noUrlScheme))
             } else {
-                ForEach(info.urlSchemes, id: \.self) { scheme in
-                    RowView(key: scheme, value: "\(scheme)://")
+                ForEach(Array(info.urlTypes.enumerated()), id: \.offset) { _, type in
+                    if let name = type.name { RowView(key: "CFBundleURLName", value: name) }
+                    if let role = type.role { RowView(key: "CFBundleTypeRole", value: role) }
+                    RowView(key: "CFBundleURLSchemes", value: type.schemes.map { "\($0)://" }.joined(separator: ", "))
                 }
             }
         }
@@ -1221,10 +1229,25 @@ struct DetailView: View {
     // MARK: Launch Agents / Daemons
     @ViewBuilder
     private var launchItemsSection: some View {
-        if !info.launchAgents.isEmpty {
+        let privilegedHelpers = info.rawInfoPlist["SMPrivilegedExecutables"] as? [String: Any] ?? [:]
+        if !info.launchAgents.isEmpty || !privilegedHelpers.isEmpty {
             SectionView(L10n.t(.launchAgents), subtitle: "\(info.launchAgents.count)") {
                 ForEach(info.launchAgents) { item in
-                    RowView(key: item.label, value: item.relativePath)
+                    DisclosureGroup(item.label) {
+                        RowView(key: item.kind == .agent ? "LaunchAgent" : "LaunchDaemon", value: item.relativePath)
+                        if item.plist == nil {
+                            PlaceholderRow(text: L10n.t(.unreadablePlaceholder))
+                        }
+                        ForEach(item.configurationRows, id: \.0) { row in
+                            RowView(key: row.0, value: row.1)
+                        }
+                    }
+                }
+                if !privilegedHelpers.isEmpty {
+                    Text("SMPrivilegedExecutables").font(.caption).foregroundStyle(.secondary)
+                    ForEach(InfoPlistParser.flatten(privilegedHelpers), id: \.0) { row in
+                        RowView(key: row.0, value: row.1)
+                    }
                 }
             }
         }
@@ -1462,7 +1485,7 @@ struct DetailView: View {
                    || ex.bundleSpokenName != nil || ex.vendorCode != nil
                    || ex.organizationIdentifier != nil
                    || ex.ctFontSuppressAutoDownload != nil
-                   || ex.asWebAuthenticationSessionWebBrowserSupportCapabilities != nil)
+                    || ex.browserAuthenticationCapabilities != nil)
         return SectionView(L10n.t(.buildMetadata),
                            subtitle: any ? nil : "—") {
             if !any {
@@ -1480,8 +1503,11 @@ struct DetailView: View {
                 if let v = ex.ctFontSuppressAutoDownload {
                     RowView(key: "CTFontSuppressAutoDownload", value: bool(v))
                 }
-                if let v = ex.asWebAuthenticationSessionWebBrowserSupportCapabilities {
-                    RowView(key: "ASWebAuthenticationSessionWebBrowserSupportCapabilities", value: bool(v))
+                 if let capabilities = ex.browserAuthenticationCapabilities {
+                     Text("ASWebAuthenticationSessionWebBrowserSupportCapabilities").font(.caption).foregroundStyle(.secondary)
+                     ForEach(InfoPlistParser.flatten(capabilities), id: \.0) { row in
+                         RowView(key: row.0, value: row.1)
+                     }
                 }
             }
         }

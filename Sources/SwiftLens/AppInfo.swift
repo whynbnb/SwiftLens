@@ -8,6 +8,22 @@ struct LaunchAgentItem: Identifiable {
     var id: String { relativePath }
     let relativePath: String
     let label: String
+    let kind: Kind
+    let plist: [String: Any]?
+
+    enum Kind: String { case agent, daemon }
+
+    var configurationRows: [(String, String)] {
+        ["Program", "ProgramArguments", "BundleProgram", "RunAtLoad", "KeepAlive"].compactMap { key in
+            plist?[key].map { (key, InfoPlistParser.comparisonDisplay($0)) }
+        }
+    }
+}
+
+struct BundleURLType {
+    let name: String?
+    let role: String?
+    let schemes: [String]
 }
 
 /// 顶层目录体积构成（Contents/MacOS、Frameworks、Resources…）。
@@ -108,7 +124,8 @@ struct AppInfo {
 
     // 文档 / URL
     let documentTypes: [[String: Any]]
-    let urlSchemes: [String]
+    let urlTypes: [BundleURLType]
+    var urlSchemes: [String] { urlTypes.flatMap(\.schemes) }
     let exportedTypeIdentifiers: [[String: Any]]
     let importedTypeIdentifiers: [[String: Any]]
     let services: [[String: Any]]
@@ -227,11 +244,9 @@ enum AppInfoLoader {
         let sizeBreakdown = treeResult.breakdown
 
         // URL Schemes
-        var schemes: [String] = []
-        for cf in dict("CFBundleURLTypes") {
-            if let s = cf["CFBundleURLSchemes"] as? [String] {
-                schemes.append(contentsOf: s)
-            }
+        let urlTypes = dict("CFBundleURLTypes").map {
+            BundleURLType(name: $0["CFBundleURLName"] as? String, role: $0["CFBundleTypeRole"] as? String,
+                          schemes: $0["CFBundleURLSchemes"] as? [String] ?? [])
         }
 
         // CFBundleSupportedPlatforms
@@ -410,7 +425,7 @@ enum AppInfoLoader {
             appTransportSecurity: rawPlist["NSAppTransportSecurity"] as? [String: Any],
             electronAsarIntegrity: rawPlist["ElectronAsarIntegrity"] as? [String: Any],
             documentTypes: dict("CFBundleDocumentTypes"),
-            urlSchemes: schemes,
+            urlTypes: urlTypes,
             exportedTypeIdentifiers: dict("UTExportedTypeDeclarations"),
             importedTypeIdentifiers: dict("UTImportedTypeDeclarations"),
             services: dict("NSServices"),
@@ -444,25 +459,21 @@ enum AppInfoLoader {
 
     /// 扫描 Contents/Library/LaunchAgents 与 LaunchDaemons 中的 plist。
     private static func scanLaunchAgents(at bundleURL: URL) -> [LaunchAgentItem] {
-        let dirs = [
-            "Contents/Library/LaunchAgents",
-            "Contents/Library/LaunchDaemons"
+        let dirs: [(String, LaunchAgentItem.Kind)] = [
+            ("Contents/Library/LaunchAgents", .agent),
+            ("Contents/Library/LaunchDaemons", .daemon)
         ]
+        let root = bundleURL.resolvingSymlinksInPath().path + "/"
         var items: [LaunchAgentItem] = []
-        for dir in dirs {
+        for (dir, kind) in dirs {
             let dirURL = bundleURL.appendingPathComponent(dir)
             guard let entries = try? FileManager.default.contentsOfDirectory(atPath: dirURL.path) else { continue }
             for name in entries where name.hasSuffix(".plist") {
                 let url = dirURL.appendingPathComponent(name)
-                var label = name
-                if let data = try? Data(contentsOf: url),
-                   let plist = try? PropertyListSerialization.propertyList(
-                    from: data, options: [], format: nil) as? [String: Any],
-                   let l = plist["Label"] as? String, !l.isEmpty {
-                    label = l
-                }
-                let rel = url.path.replacingOccurrences(of: bundleURL.path + "/", with: "")
-                items.append(LaunchAgentItem(relativePath: rel, label: label))
+                guard url.resolvingSymlinksInPath().path.hasPrefix(root) else { continue }
+                let plist = InfoPlistParser.read(at: url)?.values
+                let label = (plist?["Label"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? name
+                items.append(LaunchAgentItem(relativePath: dir + "/" + name, label: label, kind: kind, plist: plist))
             }
         }
         return items.sorted { $0.relativePath < $1.relativePath }
@@ -802,8 +813,8 @@ extension AppInfo {
         if let v = ex.vendorCode { lines.append("VendorCode: \(v)") }
         if let v = ex.organizationIdentifier { lines.append("OrganizationIdentifier: \(v)") }
         if let v = ex.ctFontSuppressAutoDownload { lines.append("CTFontSuppressAutoDownload: \(v)") }
-        if let v = ex.asWebAuthenticationSessionWebBrowserSupportCapabilities {
-            lines.append("ASWebAuthenticationSessionWebBrowserSupportCapabilities: \(v)")
+        if let capabilities = ex.browserAuthenticationCapabilities {
+            lines.append("ASWebAuthenticationSessionWebBrowserSupportCapabilities: \(InfoPlistParser.describe(capabilities))")
         }
 
         // I. Bonjour
@@ -837,6 +848,7 @@ extension AppInfo {
             lines.append("\(L10n.t(.launchAgents)): \(launchAgents.count)")
             for item in launchAgents.prefix(5) {
                 lines.append("  · \(item.label) — \(item.relativePath)")
+                for (key, value) in item.configurationRows { lines.append("    \(key): \(value)") }
             }
         }
         lines.append("\(L10n.t(.cliFileSize)): \(formattedFileSize()) (\(fileSize) \(L10n.t(.bytesUnit)))")
@@ -873,6 +885,13 @@ extension AppInfo {
             "version": bundleShortVersion ?? "",
             "build": bundleVersion ?? "",
             "minimumOSVersion": minimumOSVersion ?? "",
+            "fileSize": fileSize,
+            "totalFiles": bundleTree.totalFiles,
+            "rawInfoPlist": Self.jsonSafe(rawInfoPlist),
+            "urlTypes": urlTypes.map { type -> [String: Any] in
+                ["name": type.name as Any? ?? NSNull(), "role": type.role as Any? ?? NSNull(), "schemes": type.schemes]
+            },
+            "privacyEntries": privacyEntries.map { ["key": $0.key, "description": $0.description] },
             "architectures": architectures.map { arch -> [String: Any] in
                 var d: [String: Any] = [
                     "name": arch.name,
@@ -998,7 +1017,10 @@ extension AppInfo {
                 if let v = m.tracking { d["tracking"] = v }
                 return d
             },
-            "launchAgents": launchAgents.map { ["label": $0.label, "path": $0.relativePath] },
+            "launchAgents": launchAgents.map { item -> [String: Any] in
+                ["label": item.label, "path": item.relativePath, "kind": item.kind.rawValue,
+                 "configuration": item.plist.map(Self.jsonSafe) ?? NSNull()]
+            },
             "masReceipt": hasMASReceipt
         ]
         let data = try? JSONSerialization.data(
@@ -1016,7 +1038,7 @@ extension AppInfo {
             if CFGetTypeID(v) == CFBooleanGetTypeID() { return v.boolValue }
             return v
         }
-        if let v = value as? Data { return "Data(\(v.count) bytes)" }
+        if let v = value as? Data { return ["dataBase64": v.base64EncodedString()] }
         if let v = value as? Date { return isoFormatter.string(from: v) }
         return String(describing: value)
     }

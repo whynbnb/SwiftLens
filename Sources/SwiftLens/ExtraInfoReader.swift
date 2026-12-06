@@ -90,7 +90,7 @@ struct ExtraInfo {
     let vendorCode: String?
     let organizationIdentifier: String?
     let ctFontSuppressAutoDownload: Bool?
-    let asWebAuthenticationSessionWebBrowserSupportCapabilities: Bool?
+    let browserAuthenticationCapabilities: [String: Any]?
 
     // I. 网络 Bonjour
     let bonjourServices: [String]
@@ -212,7 +212,7 @@ enum ExtraInfoReader {
             vendorCode: str("VendorCode"),
             organizationIdentifier: str("OrganizationIdentifier"),
             ctFontSuppressAutoDownload: bool("CTFontSuppressAutoDownload"),
-            asWebAuthenticationSessionWebBrowserSupportCapabilities: bool("ASWebAuthenticationSessionWebBrowserSupportCapabilities"),
+            browserAuthenticationCapabilities: plist["ASWebAuthenticationSessionWebBrowserSupportCapabilities"] as? [String: Any],
             // I. Bonjour
             bonjourServices: arr("NSBonjourServices")
         )

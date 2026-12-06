@@ -133,7 +133,11 @@ enum InfoPlistParser {
     static func comparisonDisplay(_ value: Any) -> String {
         if let data = value as? Data { return data.base64EncodedString().isEmpty ? "Data (0 bytes)" : "Base64: " + data.base64EncodedString() }
         if let array = value as? [Any] { return "[" + array.map(comparisonDisplay).joined(separator: ", ") + "]" }
-        if let dict = value as? [String: Any], dict.isEmpty { return "{}" }
+        if let dict = value as? [String: Any] {
+            return "{" + dict.keys.sorted().compactMap { key in
+                dict[key].map { "\(String(reflecting: key)): \(comparisonDisplay($0))" }
+            }.joined(separator: ", ") + "}"
+        }
         if let string = value as? String { return String(reflecting: string) }
         if let date = value as? Date { return date.formatted(.iso8601.time(includingFractionalSeconds: true)) }
         return describe(value)
