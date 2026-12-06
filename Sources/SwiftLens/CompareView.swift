@@ -55,7 +55,11 @@ struct CompareView: View {
         }
         .frame(minWidth: 980, minHeight: 660)
         .navigationTitle(L10n.t(.compareWindowTitle))
-        .onAppear { prefillFromMainWindow() }
+        .onAppear {
+            consumeComparison()
+            prefillFromMainWindow()
+        }
+        .onChange(of: appState.pendingComparison) { _, _ in consumeComparison() }
         .onChange(of: [oldURL, newURL]) { _, _ in reload() }
         .onChange(of: appState.language) { _, _ in rebuildComparison() }
         .onChange(of: appState.currentAppURL) { _, url in
@@ -420,6 +424,16 @@ struct CompareView: View {
         if newURL == nil, let current = appState.currentAppURL {
             newURL = readingTarget(for: current)
         }
+    }
+
+    private func consumeComparison() {
+        guard let urls = appState.pendingComparison, urls.count == 2 else { return }
+        appState.pendingComparison = nil
+        let samePair = oldURL == urls[0] && newURL == urls[1]
+        forceCompare = false
+        oldURL = urls[0]
+        newURL = urls[1]
+        if samePair { reload() }
     }
 
     private func reload() {

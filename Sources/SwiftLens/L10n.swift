@@ -220,6 +220,7 @@ enum L10n {
         case compatibilityOptionalDeps
         case rescanApp
         case inspectionFailed
+        case dropPairHint
         case cmpBundleFiles
         case cmpContentUnverified
         case cmpUnreadableApp
@@ -697,6 +698,7 @@ enum L10n {
         .compatibilityDependencyIssues: "直接必需依赖的问题", .compatibilityUnverifiedDeps: "未验证的必需依赖（含系统共享缓存候选）",
         .compatibilityOptionalDeps: "弱链接与延迟加载依赖",
         .rescanApp: "重新扫描", .inspectionFailed: "无法读取应用",
+        .dropPairHint: "一次拖入两个 .app 可直接对比，进入后可交换顺序。",
         .cmpBundleFiles: "包内文件差异", .cmpContentUnverified: "文件内容未验证",
         .cmpFilterPlaceholder: "筛选差异项…",
         .cmpIdentity: "基本信息", .cmpSize: "体积与构成", .cmpStructure: "结构变化",
@@ -1032,6 +1034,7 @@ enum L10n {
         .compatibilityDependencyIssues: "Required direct dependency issues", .compatibilityUnverifiedDeps: "Unverified required dependencies (including system shared-cache candidates)",
         .compatibilityOptionalDeps: "Weak-linked and lazy-loaded dependencies",
         .rescanApp: "Rescan", .inspectionFailed: "Could Not Read App",
+        .dropPairHint: "Drop two .app bundles to compare them. You can swap their order in the comparison window.",
         .cmpBundleFiles: "Bundle file differences", .cmpContentUnverified: "File contents unverified",
         .cmpFilterPlaceholder: "Filter differences…",
         .cmpIdentity: "Identity & basics", .cmpSize: "Size & composition", .cmpStructure: "Structure changes",

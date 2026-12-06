@@ -35,7 +35,14 @@ struct ContentView: View {
             // 整窗拖放接收器
             DropZoneView(
                 isHovered: $dropHover,
-                onDrop: { url in handle(url: url) }
+                onDrop: { urls in
+                    if urls.count == 2 {
+                        appState.pendingComparison = urls
+                        openWindow(id: "compare")
+                    } else if let url = urls.first {
+                        handle(url: url, securityScoped: url.startAccessingSecurityScopedResource())
+                    }
+                }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         )
@@ -185,6 +192,7 @@ struct ContentView: View {
             Text(L10n.t(.placeholderPick))
                 .font(.system(.body))
                 .foregroundStyle(.secondary)
+            Text(L10n.t(.dropPairHint)).font(.caption).foregroundStyle(.secondary)
             if let err = lastError {
                 Text(err)
                     .font(.callout)
@@ -329,7 +337,7 @@ struct ContentView: View {
 // MARK: - DropZoneView
 private struct DropZoneView: NSViewRepresentable {
     @Binding var isHovered: Bool
-    let onDrop: (URL) -> Void
+    let onDrop: ([URL]) -> Void
 
     func makeNSView(context: Context) -> DropNSView {
         let v = DropNSView()
@@ -346,7 +354,7 @@ private struct DropZoneView: NSViewRepresentable {
 
 @MainActor
 private final class DropNSView: NSView {
-    var onDrop: ((URL) -> Void)?
+    var onDrop: (([URL]) -> Void)?
     var onHoverChange: ((Bool) -> Void)?
 
     required init?(coder: NSCoder) { super.init(coder: coder) }
@@ -357,13 +365,13 @@ private final class DropNSView: NSView {
     }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        let ok = extractedURL(from: sender) != nil
+        let ok = !extractedURLs(from: sender).isEmpty
         onHoverChange?(ok)
         return ok ? .copy : []
     }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        let ok = extractedURL(from: sender) != nil
+        let ok = !extractedURLs(from: sender).isEmpty
         return ok ? .copy : []
     }
 
@@ -372,15 +380,17 @@ private final class DropNSView: NSView {
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        guard let url = extractedURL(from: sender) else { return false }
+        let urls = extractedURLs(from: sender)
+        guard !urls.isEmpty else { return false }
         onHoverChange?(false)
-        onDrop?(url)
+        onDrop?(urls)
         return true
     }
 
-    private func extractedURL(from sender: NSDraggingInfo) -> URL? {
+    private func extractedURLs(from sender: NSDraggingInfo) -> [URL] {
         guard let urls = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: nil) as? [URL],
-              let url = urls.first else { return nil }
-        return url.pathExtension.lowercased() == "app" ? url : nil
+              (1...2).contains(urls.count), urls.allSatisfy({ $0.isFileURL && $0.pathExtension.lowercased() == "app" })
+        else { return [] }
+        return urls
     }
 }

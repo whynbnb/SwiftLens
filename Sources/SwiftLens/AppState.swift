@@ -81,6 +81,7 @@ final class AppState: ObservableObject {
 
     /// 由 Finder / 其他应用「用 SwiftLens 打开」传入的 .app，等待 ContentView 消费。
     @Published var pendingOpenURL: URL?
+    @Published var pendingComparison: [URL]?
 
     /// 主窗口当前正在展示的 .app（供版本对比窗口预填）。
     @Published var currentAppURL: URL?
