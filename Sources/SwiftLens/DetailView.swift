@@ -1039,7 +1039,11 @@ struct DetailView: View {
     }
 
     // MARK: 体积构成
-    private var sizeBreakdownSection: some View {        SectionView(L10n.t(.sizeBreakdown), subtitle: info.formattedFileSize()) {
+    private var sizeBreakdownSection: some View {
+        SectionView(L10n.t(.sizeBreakdown), subtitle: info.formattedFileSize()) {
+            if !info.bundleTree.scanComplete {
+                Text(L10n.t(.bundleScanIncomplete)).font(.caption).foregroundStyle(.orange)
+            }
             if info.sizeBreakdown.isEmpty {
                 PlaceholderRow(text: "—")
             } else {
@@ -1049,6 +1053,20 @@ struct DetailView: View {
                         : Double(item.size) / Double(info.fileSize) * 100
                     RowView(key: item.name,
                             value: "\(formattedSize(item.size)) (\(String(format: "%.1f", pct))%)")
+                }
+            }
+            if !info.bundleTree.largestFiles.isEmpty {
+                DisclosureGroup(L10n.t(.largestFiles)) {
+                    ForEach(info.bundleTree.largestFiles) { file in
+                        if let size = file.size {
+                            RowView(key: file.path, value: "\(formattedSize(size)) (\(size) \(L10n.t(.bytesUnit)))")
+                                .contextMenu {
+                                    Button(L10n.t(.revealInFinder)) {
+                                        NSWorkspace.shared.activateFileViewerSelecting([info.bundleURL.appendingPathComponent(file.path)])
+                                    }
+                                }
+                        }
+                    }
                 }
             }
         }

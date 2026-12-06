@@ -50,6 +50,7 @@ struct AppComparison {
     let new: AppInfo
     let match: SoftwareMatchResult
     let sections: [DiffSection]
+    let sizeChanges: SizeChanges
     /// 身份证据一般但差异比例过高：提示可能是大版本更新，也可能不是同一软件。
     let caution: Bool
 
@@ -58,6 +59,7 @@ struct AppComparison {
         self.new = new
         self.match = match
         self.sections = sections
+        self.sizeChanges = SizeChanges(old: old, new: new)
         let metadataSections = sections.filter { $0.id != "files" }
         let total = metadataSections.reduce(0) { $0 + $1.items.count }
         let changed = metadataSections.reduce(0) { $0 + $1.changedCount }
@@ -95,6 +97,47 @@ struct AppComparison {
     }
 
     var inputsComplete: Bool { old.bundleTree.scanComplete && new.bundleTree.scanComplete }
+
+    struct SizeChanges {
+        struct Entry: Identifiable {
+            var id: String { path }
+            let path: String
+            let before: UInt64?
+            let after: UInt64?
+            var delta: Int64 { Int64(after ?? 0) - Int64(before ?? 0) }
+        }
+
+        let growth: [Entry]
+        let reductions: [Entry]
+        let groups: [Entry]
+
+        init(old: AppInfo, new: AppInfo) {
+            let before = old.bundleTree.comparisonFiles
+            let after = new.bundleTree.comparisonFiles
+            var changes: [Entry] = []
+            for path in Set(before.keys).union(after.keys) {
+                let left = before[path]?.size
+                let right = after[path]?.size
+                guard left != nil || old.bundleTree.scanComplete,
+                      right != nil || new.bundleTree.scanComplete,
+                      (left ?? 0) != (right ?? 0) else { continue }
+                changes.append(.init(path: path, before: left, after: right))
+            }
+            changes.sort { lhs, rhs in lhs.delta == rhs.delta ? lhs.path < rhs.path : lhs.delta > rhs.delta }
+            growth = Array(changes.prefix(while: { $0.delta > 0 }).prefix(10))
+            reductions = Array(changes.sorted {
+                $0.delta == $1.delta ? $0.path < $1.path : $0.delta < $1.delta
+            }.prefix(while: { $0.delta < 0 }).prefix(10))
+
+            let oldGroups = Dictionary(uniqueKeysWithValues: old.sizeBreakdown.map { ($0.name, $0.size) })
+            let newGroups = Dictionary(uniqueKeysWithValues: new.sizeBreakdown.map { ($0.name, $0.size) })
+            groups = Set(oldGroups.keys).union(newGroups.keys).map {
+                Entry(path: $0, before: oldGroups[$0], after: newGroups[$0])
+            }.filter { $0.delta != 0 }.sorted {
+                abs($0.delta) == abs($1.delta) ? $0.path < $1.path : abs($0.delta) > abs($1.delta)
+            }
+        }
+    }
 
     func report(asJSON: Bool, manuallyConfirmed: Bool) -> String? {
         func version(_ info: AppInfo) -> [String: Any] {

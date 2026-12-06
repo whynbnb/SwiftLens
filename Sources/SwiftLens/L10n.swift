@@ -187,6 +187,11 @@ enum L10n {
         case cmpCopyReport
         case cmpCopyMarkdown
         case cmpUnverifiedCount
+        case largestFiles
+        case cmpSizeAttribution
+        case cmpByDirectory
+        case cmpLargestGrowth
+        case cmpLargestReduction
         case cmpBundleFiles
         case cmpContentUnverified
         case cmpUnreadableApp
@@ -647,6 +652,9 @@ enum L10n {
         .cmpNoResults: "没有符合筛选条件的项目", .cmpUnreadableApp: "无法读取此应用的 Info.plist",
         .cmpHighlights: "重要变更", .cmpNoHighlights: "未发现重要变更，请参阅完整差异。",
         .cmpCopyReport: "复制对比报告", .cmpCopyMarkdown: "复制 Markdown", .cmpUnverifiedCount: "未验证项",
+        .largestFiles: "最大文件（最多 15 项）", .cmpSizeAttribution: "体积变化来源",
+        .cmpByDirectory: "按顶层目录统计", .cmpLargestGrowth: "增长最多的文件（最多 10 项）",
+        .cmpLargestReduction: "减少最多的文件（最多 10 项）",
         .cmpBundleFiles: "包内文件差异", .cmpContentUnverified: "文件内容未验证",
         .cmpFilterPlaceholder: "筛选差异项…",
         .cmpIdentity: "基本信息", .cmpSize: "体积与构成", .cmpStructure: "结构变化",
@@ -965,6 +973,9 @@ enum L10n {
         .cmpNoResults: "No items match the filter", .cmpUnreadableApp: "Could not read this app’s Info.plist",
         .cmpHighlights: "Key changes", .cmpNoHighlights: "No key changes found. See the full comparison.",
         .cmpCopyReport: "Copy comparison report", .cmpCopyMarkdown: "Copy Markdown", .cmpUnverifiedCount: "Unverified items",
+        .largestFiles: "Largest files (up to 15)", .cmpSizeAttribution: "Where the size changed",
+        .cmpByDirectory: "By top-level directory", .cmpLargestGrowth: "Largest file increases (up to 10)",
+        .cmpLargestReduction: "Largest file decreases (up to 10)",
         .cmpBundleFiles: "Bundle file differences", .cmpContentUnverified: "File contents unverified",
         .cmpFilterPlaceholder: "Filter differences…",
         .cmpIdentity: "Identity & basics", .cmpSize: "Size & composition", .cmpStructure: "Structure changes",

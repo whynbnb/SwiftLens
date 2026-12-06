@@ -42,6 +42,7 @@ struct CompareView: View {
                             cautionBanner
                         }
                         highlightsCard(comparison)
+                        sizeChangesCard(comparison.sizeChanges)
                         controlsRow
                         sectionsView(comparison)
                     }
@@ -196,6 +197,30 @@ struct CompareView: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 10).fill(.quaternary.opacity(0.25)))
+    }
+
+    @ViewBuilder
+    private func sizeChangesCard(_ changes: AppComparison.SizeChanges) -> some View {
+        if !changes.groups.isEmpty || !changes.growth.isEmpty || !changes.reductions.isEmpty {
+            SectionView(L10n.t(.cmpSizeAttribution)) {
+                sizeChangeGroup(.cmpByDirectory, entries: changes.groups)
+                sizeChangeGroup(.cmpLargestGrowth, entries: changes.growth)
+                sizeChangeGroup(.cmpLargestReduction, entries: changes.reductions)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func sizeChangeGroup(_ title: L10n.Key, entries: [AppComparison.SizeChanges.Entry]) -> some View {
+        if !entries.isEmpty {
+            DisclosureGroup(L10n.t(title)) {
+                ForEach(entries) { entry in
+                    let sign = entry.delta > 0 ? "+" : "−"
+                    RowView(key: entry.path,
+                            value: "\(sign)\(ByteSize.string(entry.delta.magnitude)) (\(sign)\(entry.delta.magnitude) \(L10n.t(.bytesUnit)))")
+                }
+            }
+        }
     }
 
     private func matchBadge(_ match: SoftwareMatchResult) -> some View {

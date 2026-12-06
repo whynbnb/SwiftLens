@@ -168,8 +168,18 @@ struct BundleTree {
     /// 节点数超过上限时为 true（体积统计仍是完整的）。
     let isTruncated: Bool
     let comparisonFiles: [String: BundleFileSnapshot]
+    let entries: [Entry]
+    let largestFiles: [Entry]
     let roles: Set<BundleRole>
     let scanComplete: Bool
+
+    struct Entry: Identifiable {
+        var id: String { path }
+        let path: String
+        let size: UInt64?
+        let isDirectory: Bool
+        let isRegularFile: Bool
+    }
 }
 
 struct BundleFileSnapshot: Equatable {
@@ -224,6 +234,7 @@ enum BundleTreeReader {
         var privacyManifestURLs: [URL] = []
         var componentURLs: [URL] = []
         var comparisonFiles: [String: BundleFileSnapshot] = [:]
+        var entries: [BundleTree.Entry] = []
         var roles: Set<BundleRole> = [.bundleRoot]
         var scanComplete = true
         let componentExtensions: Set<String> = ["app", "appex", "xpc", "framework", "plugin", "bundle", "kext", "systemextension", "dext", "qlgenerator", "mdimporter", "action"]
@@ -250,6 +261,11 @@ enum BundleTreeReader {
                     continue
                 }
                 let rel = String(path.dropFirst(rootPrefix.count))
+                let isRegularFile = values?.isRegularFile == true && !isLink
+                let fileSize = values?.fileSize.map { UInt64(max(0, $0)) }
+                if isRegularFile && fileSize == nil { scanComplete = false }
+                entries.append(.init(path: rel, size: isDirectory ? nil : fileSize,
+                                     isDirectory: isDirectory, isRegularFile: isRegularFile))
                 if let role = roleFor(rel: rel, name: fileURL.lastPathComponent, isDirectory: isDirectory,
                                       executableName: executableName) { roles.insert(role) }
                 let parent = fileURL.deletingLastPathComponent().lastPathComponent
@@ -264,7 +280,7 @@ enum BundleTreeReader {
                     continue
                 }
 
-                let size = UInt64(max(0, values?.fileSize ?? 0))
+                let size = fileSize ?? 0
                 if compareFiles {
                     let kind: BundleFileSnapshot.Kind
                     if isLink {
@@ -404,10 +420,15 @@ enum BundleTreeReader {
         let root = makeNode(rel: "", name: bundleURL.lastPathComponent,
                             isDirectory: true, fileSize: 0)
         let shownFiles = root.fileCount
+        let largestFiles = entries.filter { $0.isRegularFile && $0.size != nil }.sorted { left, right in
+            if left.size != right.size { return (left.size ?? 0) > (right.size ?? 0) }
+            return left.path < right.path
+        }.prefix(15)
         let tree = BundleTree(root: root,
                               totalFiles: totalFiles > 0 ? totalFiles : shownFiles,
                               isTruncated: truncated,
                               comparisonFiles: comparisonFiles,
+                              entries: entries, largestFiles: Array(largestFiles),
                               roles: roles, scanComplete: scanComplete)
 
         let breakdownItems = breakdown
