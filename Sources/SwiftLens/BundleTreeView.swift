@@ -39,6 +39,11 @@ struct BundleTreeSection: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
+            if !tree.scanComplete {
+                Label(L10n.t(.bundleScanIncomplete), systemImage: "exclamationmark.triangle")
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+            }
         }
     }
 

@@ -114,6 +114,10 @@ struct CompareView: View {
 
     private func summaryCard(_ cmp: AppComparison) -> some View {
         VStack(alignment: .leading, spacing: 10) {
+            if !cmp.old.bundleTree.scanComplete || !cmp.new.bundleTree.scanComplete {
+                Label(L10n.t(.bundleScanIncomplete), systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+            }
             HStack(alignment: .center, spacing: 10) {
                 Text(versionText(cmp.old)).font(.title3.weight(.semibold)).monospacedDigit()
                 Image(systemName: "arrow.right").foregroundStyle(.secondary)

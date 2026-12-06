@@ -95,6 +95,7 @@ enum L10n {
         case bundleTree
         case treeOmitted
         case treeTruncated
+        case bundleScanIncomplete
         case treeCopyPath
         case treeExpandCommon
         case treeExpandAll
@@ -587,6 +588,7 @@ enum L10n {
         .bundleTree: "文件树",
         .treeOmitted: "其余未展开项",
         .treeTruncated: "文件数量过多，树中只列出部分条目；体积统计仍为完整值。",
+        .bundleScanIncomplete: "有文件或目录无法读取，体积、文件数及差异结果可能不完整。",
         .treeCopyPath: "复制相对路径",
         .treeExpandCommon: "展开常用", .treeExpandAll: "展开所有",
         .treeCollapseAll: "全部折叠", .treeFileUnit: "个文件",
@@ -900,6 +902,7 @@ enum L10n {
         .bundleTree: "File Tree",
         .treeOmitted: "More items not expanded",
         .treeTruncated: "Very large bundle: only part of the tree is listed; sizes are still complete.",
+        .bundleScanIncomplete: "Some files or directories could not be read. Sizes, file counts, and differences may be incomplete.",
         .treeCopyPath: "Copy relative path",
         .treeExpandCommon: "Expand common", .treeExpandAll: "Expand all",
         .treeCollapseAll: "Collapse all", .treeFileUnit: "files",

@@ -458,7 +458,10 @@ enum AppComparator {
             let right = after[path]
             let oldDisplay = left.map(display)
             let newDisplay = right.map(display)
-            if let left, let right, left.size == right.size, !left.contentKnown || !right.contentKnown {
+            let uncertainPresence = (left == nil && !old.bundleTree.scanComplete) || (right == nil && !new.bundleTree.scanComplete)
+            let uncertainContents = left != nil && right != nil && left?.size == right?.size
+                && (left?.contentKnown != true || right?.contentKnown != true)
+            if uncertainPresence || uncertainContents {
                 return DiffItem(id: path, label: path, oldValue: oldDisplay, newValue: newDisplay, kind: .unverified)
             }
             return item(label: path, old: oldDisplay, new: newDisplay, equal: left == right)

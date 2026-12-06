@@ -169,6 +169,7 @@ struct BundleTree {
     let isTruncated: Bool
     let comparisonFiles: [String: BundleFileSnapshot]
     let roles: Set<BundleRole>
+    let scanComplete: Bool
 }
 
 struct BundleFileSnapshot: Equatable {
@@ -209,6 +210,7 @@ enum BundleTreeReader {
 
     static func read(bundleURL: URL, executableName: String?, compareFiles: Bool = false) -> Result {
         let fm = FileManager.default
+        let bundleURL = bundleURL.resolvingSymlinksInPath().standardizedFileURL
         let rootPath = bundleURL.path
 
         var totalSize: UInt64 = 0
@@ -221,6 +223,7 @@ enum BundleTreeReader {
         var componentURLs: [URL] = []
         var comparisonFiles: [String: BundleFileSnapshot] = [:]
         var roles: Set<BundleRole> = [.bundleRoot]
+        var scanComplete = true
         let componentExtensions: Set<String> = ["app", "appex", "xpc", "framework", "plugin", "bundle", "kext", "systemextension", "dext", "qlgenerator", "mdimporter", "action"]
         let componentDirectories: Set<String> = ["Frameworks", "EmbeddedFrameworks", "SharedFrameworks", "SystemFrameworks", "PlugIns", "XPCServices", "Helpers", "Extensions", "LoginItems", "SystemExtensions", "LaunchServices", "Spotlight", "QuickLook", "Automator"]
 
@@ -228,10 +231,15 @@ enum BundleTreeReader {
         if let enumerator = fm.enumerator(
             at: bundleURL,
             includingPropertiesForKeys: Array(resourceKeys),
-            options: []
+            options: [],
+            errorHandler: { _, _ in
+                scanComplete = false
+                return true
+            }
         ) {
             for case let fileURL as URL in enumerator {
                 let values = try? fileURL.resourceValues(forKeys: resourceKeys)
+                if values == nil { scanComplete = false }
                 let isLink = values?.isSymbolicLink == true
                 let isDirectory = values?.isDirectory == true && !isLink
                 let path = fileURL.path
@@ -285,6 +293,8 @@ enum BundleTreeReader {
                     dirFiles[prefix, default: 0] += 1
                 }
             }
+        } else {
+            scanComplete = false
         }
 
         var budget = maxNodes
@@ -387,7 +397,7 @@ enum BundleTreeReader {
                               totalFiles: totalFiles > 0 ? totalFiles : shownFiles,
                               isTruncated: truncated,
                               comparisonFiles: comparisonFiles,
-                              roles: roles)
+                              roles: roles, scanComplete: scanComplete)
 
         let breakdownItems = breakdown
             .map { SizeBreakdownItem(name: $0.key, size: $0.value) }

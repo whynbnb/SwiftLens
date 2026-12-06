@@ -368,7 +368,7 @@ enum AppInfoLoader {
             invalidKeys: requiredKeys.filter { key in
                 guard let value = rawPlist[key] else { return false }
                 guard let text = value as? String else { return true }
-                if key == "CFBundlePackageType" { return !text.isEmpty && text != "APPL" }
+                if key == "CFBundlePackageType" { return !text.isEmpty && text.utf8.count != 4 }
                 return key == "CFBundleExecutable" && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && execName == nil
             },
             executableStatus: declaredExecutable != nil ? .declared : candidate != nil ? .candidate : .missing,
@@ -853,6 +853,7 @@ extension AppInfo {
             }
         }
         lines.append("\(L10n.t(.cliFileSize)): \(formattedFileSize()) (\(fileSize) \(L10n.t(.bytesUnit)))")
+        if !bundleTree.scanComplete { lines.append("  \(L10n.t(.bundleScanIncomplete))") }
         if !sizeBreakdown.isEmpty {
             let top = sizeBreakdown.prefix(6).map { "\($0.name) \(Self.formatBytes($0.size))" }
             lines.append("\(L10n.t(.sizeBreakdown)): \(top.joined(separator: ", "))")
@@ -888,6 +889,7 @@ extension AppInfo {
             "minimumOSVersion": minimumOSVersion ?? "",
             "fileSize": fileSize,
             "totalFiles": bundleTree.totalFiles,
+            "bundleScanComplete": bundleTree.scanComplete,
             "rawInfoPlist": Self.jsonSafe(rawInfoPlist),
             "urlTypes": urlTypes.map { type -> [String: Any] in
                 ["name": type.name as Any? ?? NSNull(), "role": type.role as Any? ?? NSNull(), "schemes": type.schemes]
