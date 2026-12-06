@@ -6,10 +6,12 @@ struct DetailView: View {
     let info: AppInfo
     @EnvironmentObject private var appState: AppState
     @State private var searchText: String = ""
+    @State private var searchDestination: DetailAnchor?
     @FocusState private var searchFocused: Bool
 
     /// 顶部状态对应的目标位置锚点。
-    enum DetailAnchor: Hashable {
+    private enum DetailAnchor: Hashable {
+        case basic, runtime, dependencies, privacyManifests, launchItems, sizeBreakdown, rawPlist, fileTree
         case architectures
         case quarantine
         case codeSign
@@ -53,6 +55,7 @@ struct DetailView: View {
                     headerSection(proxy: proxy)
                     searchBar
                     if searchQuery.isEmpty {
+                        sectionNavigation(proxy: proxy)
                         reportSections
                     } else {
                         searchResultsSection
@@ -65,7 +68,36 @@ struct DetailView: View {
             .onReceive(NotificationCenter.default.publisher(for: .focusSearch)) { _ in
                 searchFocused = true
             }
+            .onChange(of: searchDestination) { _, target in
+                guard let target else { return }
+                withAnimation { proxy.scrollTo(target, anchor: .top) }
+                searchDestination = nil
+            }
         }
+    }
+
+    private func sectionNavigation(proxy: ScrollViewProxy) -> some View {
+        Menu {
+            if appState.showFileTree { sectionLink(.bundleTree, to: .fileTree, proxy: proxy) }
+            sectionLink(.basicInfo, to: .basic, proxy: proxy)
+            sectionLink(.runtime, to: .runtime, proxy: proxy)
+            sectionLink(.architectures, to: .architectures, proxy: proxy)
+            sectionLink(.dependencies, to: .dependencies, proxy: proxy)
+            sectionLink(.codeSigning, to: .codeSign, proxy: proxy)
+            sectionLink(.entitlements, to: .entitlements, proxy: proxy)
+            sectionLink(.privacyManifests, to: .privacyManifests, proxy: proxy)
+            sectionLink(.subBundles, to: .subBundles, proxy: proxy)
+            sectionLink(.launchAgents, to: .launchItems, proxy: proxy)
+            sectionLink(.sizeBreakdown, to: .sizeBreakdown, proxy: proxy)
+            sectionLink(.rawPlist, to: .rawPlist, proxy: proxy)
+        } label: {
+            Label(L10n.t(.jumpToSection), systemImage: "list.bullet")
+        }
+        .fixedSize()
+    }
+
+    private func sectionLink(_ title: L10n.Key, to anchor: DetailAnchor, proxy: ScrollViewProxy) -> some View {
+        Button(L10n.t(title)) { withAnimation { proxy.scrollTo(anchor, anchor: .top) } }
     }
 
     private var reportSections: some View {
@@ -74,15 +106,15 @@ struct DetailView: View {
             : AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
         return layout {
             VStack(alignment: .leading, spacing: 16) {
-                if appState.showFileTree { bundleTreeSection }
-                basicSection
-                runtimeSection
+                if appState.showFileTree { bundleTreeSection.id(DetailAnchor.fileTree) }
+                basicSection.id(DetailAnchor.basic)
+                runtimeSection.id(DetailAnchor.runtime)
                 architecturesSection.id(DetailAnchor.architectures)
-                dependenciesSection
+                dependenciesSection.id(DetailAnchor.dependencies)
                 documentTypesSection
                 urlSchemesSection
                 privacySection.id(DetailAnchor.privacy)
-                privacyManifestsSection
+                privacyManifestsSection.id(DetailAnchor.privacyManifests)
                 atsSection.id(DetailAnchor.ats)
                 quarantineSection.id(DetailAnchor.quarantine)
                 xattrsSection
@@ -93,7 +125,7 @@ struct DetailView: View {
                 codeSignSection.id(DetailAnchor.codeSign)
                 entitlementsSection.id(DetailAnchor.entitlements)
                 subBundlesSection.id(DetailAnchor.subBundles)
-                launchItemsSection
+                launchItemsSection.id(DetailAnchor.launchItems)
                 sparkleSection
                 appleScriptSiriSection
                 iCloudSection
@@ -103,10 +135,10 @@ struct DetailView: View {
                 iosPortSection
                 buildMetadataSection
                 bonjourSection
-                sizeBreakdownSection
+                sizeBreakdownSection.id(DetailAnchor.sizeBreakdown)
                 fileSection
                 plistHealthSection
-                rawPlistSection
+                rawPlistSection.id(DetailAnchor.rawPlist)
                 rawCodesignSection
             }
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
@@ -118,6 +150,8 @@ struct DetailView: View {
         let group: String
         let key: String
         let value: String
+        var section: DetailAnchor? = nil
+        var file: String? = nil
     }
 
     private var searchQuery: String {
@@ -146,52 +180,56 @@ struct DetailView: View {
         .background(RoundedRectangle(cornerRadius: 8).fill(.quaternary.opacity(0.3)))
     }
 
-    private var searchResults: [SearchEntry] {
-        let query = searchQuery.lowercased()
-        guard !query.isEmpty else { return [] }
+    private var searchResults: (entries: [SearchEntry], total: Int) {
+        let query = searchQuery
         var out: [SearchEntry] = []
-        func add(_ group: String, _ key: String, _ value: String) {
-            guard out.count < 300 else { return }
-            if key.lowercased().contains(query) || value.lowercased().contains(query) {
-                out.append(SearchEntry(group: group, key: key, value: value))
-            }
+        var total = 0
+        func add(_ group: String, _ key: String, _ value: String,
+                 section: DetailAnchor? = nil, file: String? = nil) {
+            guard key.localizedCaseInsensitiveContains(query) || value.localizedCaseInsensitiveContains(query) else { return }
+            total += 1
+            if out.count < 300 { out.append(.init(group: group, key: key, value: value, section: section, file: file)) }
         }
+        let plistTitle = L10n.t(.rawPlist)
         for row in info.flatRows {
-            add(L10n.t(.rawPlist), row.0, row.1)
+            add(plistTitle, row.0, row.1, section: .rawPlist)
         }
         if let ent = info.codeSign.entitlements {
             for row in InfoPlistParser.flatten(ent) {
-                add(L10n.t(.entitlements), row.0, row.1)
+                add(L10n.t(.entitlements), row.0, row.1, section: .entitlements)
             }
         }
         for sub in info.subBundles {
-            add(L10n.t(.subBundles), sub.relativePath, sub.bundleIdentifier ?? "")
+            add(L10n.t(.subBundles), sub.relativePath, sub.bundleIdentifier ?? "", section: .subBundles)
         }
         for manifest in info.privacyManifests {
             add(L10n.t(.privacyManifests), manifest.path,
-                manifest.accessedAPIs.map(\.type).joined(separator: ", "))
+                 manifest.accessedAPIs.map(\.type).joined(separator: ", "), section: .privacyManifests)
         }
         if let deps = info.dependencies {
             for entry in deps.entries {
-                add(L10n.t(.dependencies), entry.path, entry.resolvedPath ?? "")
+                add(L10n.t(.dependencies), entry.path, entry.resolvedPath ?? "", section: .dependencies)
             }
         }
         for item in info.launchAgents {
-            add(L10n.t(.launchAgents), item.label, item.relativePath)
+            add(L10n.t(.launchAgents), item.label, item.relativePath, section: .launchItems)
         }
-        if appState.showFileTree {
-            for node in info.bundleTree.flattenedNodes() {
-                add(L10n.t(.bundleTree),
-                    node.path.isEmpty ? info.bundleURL.lastPathComponent : node.path,
-                    node.role?.title ?? "")
-            }
+        let fileTitle = L10n.t(.bundleTree)
+        for entry in info.bundleTree.entries {
+            add(fileTitle, entry.path, "", file: entry.path)
         }
-        return out
+        return (out, total)
     }
 
     private var searchResultsSection: some View {
-        let results = searchResults
-        return SectionView(L10n.t(.searchResults), subtitle: "\(results.count)") {
+        let (results, total) = searchResults
+        return SectionView(L10n.t(.searchResults), subtitle: "\(total)") {
+            if !info.bundleTree.scanComplete {
+                Text(L10n.t(.bundleScanIncomplete)).font(.caption).foregroundStyle(.orange)
+            }
+            if total > results.count {
+                Text(L10n.t(.searchLimit)).font(.caption).foregroundStyle(.secondary)
+            }
             if results.isEmpty {
                 PlaceholderRow(text: L10n.t(.noSearchResults))
             } else {
@@ -199,9 +237,22 @@ struct DetailView: View {
                     LazyVStack(alignment: .leading, spacing: 6) {
                         ForEach(Array(results.enumerated()), id: \.offset) { _, entry in
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(entry.group)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
+                                HStack {
+                                    Text(entry.group).font(.caption2).foregroundStyle(.secondary)
+                                    Spacer()
+                                    if let section = entry.section {
+                                        Button(L10n.t(.jumpToSection)) {
+                                            searchText = ""
+                                            searchFocused = false
+                                            searchDestination = section
+                                        }.buttonStyle(.link).font(.caption)
+                                    }
+                                    if let file = entry.file {
+                                        Button(L10n.t(.revealInFinder)) {
+                                            NSWorkspace.shared.activateFileViewerSelecting([info.bundleURL.appendingPathComponent(file)])
+                                        }.buttonStyle(.link).font(.caption)
+                                    }
+                                }
                                 RowView(key: entry.key, value: entry.value)
                             }
                         }

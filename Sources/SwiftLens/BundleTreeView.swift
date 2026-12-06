@@ -277,19 +277,3 @@ private struct BundleNodeRow: View {
         }
     }
 }
-
-// MARK: - 搜索辅助
-
-extension BundleTree {
-    /// 深度优先列出节点，供全局搜索使用。
-    func flattenedNodes(limit: Int = 400) -> [BundleNode] {
-        var out: [BundleNode] = []
-        func walk(_ node: BundleNode) {
-            guard out.count < limit else { return }
-            if !node.isOmitted { out.append(node) }
-            for child in node.children { walk(child) }
-        }
-        walk(root)
-        return out
-    }
-}

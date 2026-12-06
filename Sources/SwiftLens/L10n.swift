@@ -42,6 +42,8 @@ enum L10n {
         case search
         case searchPlaceholder
         case searchResults
+        case searchLimit
+        case jumpToSection
         case noSearchResults
         case placeholderOpen
         case placeholderDrop
@@ -570,6 +572,7 @@ enum L10n {
         .copyJSON: "复制 JSON", .copyEntitlementsXML: "复制 Entitlements XML",
         .search: "搜索", .searchPlaceholder: "搜索 Info.plist、entitlements、子 bundle、文件树、依赖…",
         .searchResults: "搜索结果", .noSearchResults: "没有匹配结果",
+        .searchLimit: "只显示前 300 项，请缩小搜索范围。", .jumpToSection: "跳到分区",
         .placeholderOpen: "拖入 .app 到此处", .placeholderDrop: "拖入 .app 到此处",
         .placeholderRelease: "松开以加载", .placeholderPick: "或点击右上角 “打开 .app” 选择",
         .badgeIsolated: "已隔离", .badgeNoQuarantine: "无隔离",
@@ -891,6 +894,7 @@ enum L10n {
         .copyJSON: "Copy JSON", .copyEntitlementsXML: "Copy Entitlements XML",
         .search: "Search", .searchPlaceholder: "Search Info.plist, entitlements, sub-bundles, files, dependencies…",
         .searchResults: "Search Results", .noSearchResults: "No matches",
+        .searchLimit: "Showing the first 300 results. Narrow your search to see more.", .jumpToSection: "Jump to Section",
         .placeholderOpen: "Drop .app here", .placeholderDrop: "Drop .app here",
         .placeholderRelease: "Release to load", .placeholderPick: "or click “Open .app” at top right",
         .badgeIsolated: "Quarantined", .badgeNoQuarantine: "No Quarantine",
