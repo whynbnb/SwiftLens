@@ -205,6 +205,19 @@ enum L10n {
         case componentDependencyScope
         case componentUnreadable
         case componentLoading
+        case compatibility
+        case compatibilityScope
+        case targetMacOS
+        case majorVersion
+        case minorVersion
+        case patchVersion
+        case invalidTargetOS
+        case compatibilityNoSlice
+        case compatibilityTooOld
+        case compatibilityOtherPlatform
+        case compatibilityDependencyIssues
+        case compatibilityUnverifiedDeps
+        case compatibilityOptionalDeps
         case cmpBundleFiles
         case cmpContentUnverified
         case cmpUnreadableApp
@@ -675,6 +688,12 @@ enum L10n {
         .signatureFailedComponent: "验签失败的组件",
         .componentDetails: "组件详情", .componentDependencyScope: "仅分析直接依赖。需要宿主加载上下文的路径可能无法验证。",
         .componentUnreadable: "无法读取组件。请重新扫描应用。", .componentLoading: "正在分析组件…",
+        .compatibility: "兼容性检查", .compatibilityScope: "静态检查主程序的架构、最低系统要求与直接依赖。依赖路径基于本机；不测试启动、Rosetta 或插件。",
+        .targetMacOS: "目标 macOS", .majorVersion: "主版本", .minorVersion: "次版本", .patchVersion: "补丁版本",
+        .invalidTargetOS: "请输入有效的 macOS 版本。", .compatibilityNoSlice: "主程序没有该架构的切片。",
+        .compatibilityTooOld: "目标 macOS 低于包内声明的要求", .compatibilityOtherPlatform: "此切片包含非 macOS 的构建声明，无法直接以该声明判断目标 macOS。",
+        .compatibilityDependencyIssues: "直接必需依赖的问题", .compatibilityUnverifiedDeps: "未验证的必需依赖（含系统共享缓存候选）",
+        .compatibilityOptionalDeps: "弱链接与延迟加载依赖",
         .cmpBundleFiles: "包内文件差异", .cmpContentUnverified: "文件内容未验证",
         .cmpFilterPlaceholder: "筛选差异项…",
         .cmpIdentity: "基本信息", .cmpSize: "体积与构成", .cmpStructure: "结构变化",
@@ -1003,6 +1022,12 @@ enum L10n {
         .signatureFailedComponent: "Component that failed validation",
         .componentDetails: "Component Details", .componentDependencyScope: "Direct dependencies only. Paths that depend on the host’s load context may be unverified.",
         .componentUnreadable: "Could not read the component. Rescan the app.", .componentLoading: "Analyzing component…",
+        .compatibility: "Compatibility Check", .compatibilityScope: "Statically checks the main executable’s architecture, minimum OS and direct dependencies. Paths reflect this Mac; launch, Rosetta and plug-ins are not tested.",
+        .targetMacOS: "Target macOS", .majorVersion: "Major version", .minorVersion: "Minor version", .patchVersion: "Patch version",
+        .invalidTargetOS: "Enter a valid macOS version.", .compatibilityNoSlice: "The main executable has no slice for this architecture.",
+        .compatibilityTooOld: "Target macOS is below a declared requirement", .compatibilityOtherPlatform: "This slice declares a non-macOS platform. Its minimum OS cannot be compared directly with the target macOS.",
+        .compatibilityDependencyIssues: "Required direct dependency issues", .compatibilityUnverifiedDeps: "Unverified required dependencies (including system shared-cache candidates)",
+        .compatibilityOptionalDeps: "Weak-linked and lazy-loaded dependencies",
         .cmpBundleFiles: "Bundle file differences", .cmpContentUnverified: "File contents unverified",
         .cmpFilterPlaceholder: "Filter differences…",
         .cmpIdentity: "Identity & basics", .cmpSize: "Size & composition", .cmpStructure: "Structure changes",

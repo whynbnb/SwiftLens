@@ -113,6 +113,7 @@ struct DetailView: View {
                 if appState.showFileTree { bundleTreeSection.id(DetailAnchor.fileTree) }
                 basicSection.id(DetailAnchor.basic)
                 runtimeSection.id(DetailAnchor.runtime)
+                CompatibilitySection(info: info)
                 architecturesSection.id(DetailAnchor.architectures)
                 dependenciesSection.id(DetailAnchor.dependencies)
                 documentTypesSection
@@ -1741,6 +1742,94 @@ struct DetailView: View {
 }
 
 // MARK: - Badge
+private struct CompatibilitySection: View {
+    let info: AppInfo
+    @State private var targetArchitecture = "arm64"
+    @State private var targetOS = ProcessInfo.processInfo.operatingSystemVersion
+
+    private var architectures: [String] {
+        Array(Set(info.architectures.map(\.name)).union(["arm64", "x86_64"])).sorted()
+    }
+
+    var body: some View {
+        let slices = info.architectures.filter { $0.name == targetArchitecture }
+        let plistKeys = ["LSMinimumSystemVersion", "LSMinimumSystemVersionByArchitecture"]
+        let declared = [info.rawInfoPlist[plistKeys[0]] as? String, info.lsMinimumSystemVersionByArchitecture[targetArchitecture]]
+        let target = "\(targetOS.majorVersion).\(targetOS.minorVersion).\(targetOS.patchVersion)"
+        let buildVersions = slices.flatMap(\.builds).filter { $0.platform == "macOS" }.compactMap(\.minOS)
+        let minimums = declared.compactMap { $0 } + buildVersions
+        let tooNew = minimums.contains { version in
+            let parts = version.split(separator: ".", omittingEmptySubsequences: false)
+            let numbers = parts.compactMap { Int($0) }
+            guard (1...3).contains(numbers.count), numbers.count == parts.count, numbers.allSatisfy({ $0 >= 0 }) else { return false }
+            let padded = numbers + [0, 0]
+            return (padded[0], padded[1], padded[2]) > (targetOS.majorVersion, targetOS.minorVersion, targetOS.patchVersion)
+        }
+        let linked = (info.dependencies?.entries ?? []).flatMap { entry in
+            entry.references.filter { $0.architecture == targetArchitecture }.map { (entry.path, $0) }
+        }
+        let required = linked.filter { ![.weak, .lazy].contains($0.1.kind) }
+        let problems = required.filter { [.missing, .archMismatch].contains($0.1.status) }
+        let optional = linked.filter { [.weak, .lazy].contains($0.1.kind) }
+
+        SectionView(L10n.t(.compatibility)) {
+            Text(L10n.t(.compatibilityScope)).font(.caption).foregroundStyle(.secondary)
+            Picker(L10n.t(.archShort), selection: $targetArchitecture) {
+                ForEach(architectures, id: \.self) { Text($0).tag($0) }
+            }
+            HStack {
+                Text(L10n.t(.targetMacOS))
+                Spacer()
+                TextField("15", value: $targetOS.majorVersion, format: .number.grouping(.never))
+                    .frame(width: 42).accessibilityLabel(L10n.t(.majorVersion))
+                Text(".")
+                TextField("0", value: $targetOS.minorVersion, format: .number.grouping(.never))
+                    .frame(width: 42).accessibilityLabel(L10n.t(.minorVersion))
+                Text(".")
+                TextField("0", value: $targetOS.patchVersion, format: .number.grouping(.never))
+                    .frame(width: 42).accessibilityLabel(L10n.t(.patchVersion))
+            }.textFieldStyle(.roundedBorder)
+            if targetOS.majorVersion < 1 || targetOS.minorVersion < 0 || targetOS.patchVersion < 0 {
+                Text(L10n.t(.invalidTargetOS)).font(.caption).foregroundStyle(.orange)
+            } else if info.architectures.isEmpty {
+                Text(L10n.t(.unknownArch)).foregroundStyle(.secondary)
+            } else if slices.isEmpty {
+                Label(L10n.t(.compatibilityNoSlice), systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+            } else {
+                ForEach(Array(zip(plistKeys, declared)), id: \.0) { key, value in
+                    if let value { RowView(key: key, value: value) }
+                }
+                ForEach(Array(slices.flatMap(\.builds).enumerated()), id: \.offset) { _, build in
+                    RowView(key: build.platform, value: "minos: \(build.minOS ?? "—")")
+                }
+                if tooNew {
+                    Label("\(L10n.t(.compatibilityTooOld)): \(target)", systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                }
+                if slices.flatMap(\.builds).contains(where: { $0.platform != "macOS" }) {
+                    Text(L10n.t(.compatibilityOtherPlatform)).font(.caption).foregroundStyle(.secondary)
+                }
+                if !problems.isEmpty {
+                    DisclosureGroup("\(L10n.t(.compatibilityDependencyIssues)) (\(problems.count))") {
+                        ForEach(Array(problems.enumerated()), id: \.offset) { _, item in
+                            RowView(key: item.0, value: L10n.t(item.1.status.label))
+                        }
+                    }
+                }
+                let unverified = required.filter { [.system, .unverified].contains($0.1.status) }.count
+                if unverified > 0 { RowView(key: L10n.t(.compatibilityUnverifiedDeps), value: "\(unverified)") }
+                if !optional.isEmpty {
+                    DisclosureGroup("\(L10n.t(.compatibilityOptionalDeps)) (\(optional.count))") {
+                        ForEach(Array(optional.enumerated()), id: \.offset) { _, item in
+                            RowView(key: item.0, value: L10n.t(item.1.status.label))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 private struct ComponentInspector<Content: View>: View {
     let parent: URL
     let bookmark: Data?
@@ -1775,6 +1864,8 @@ private struct ComponentInspector<Content: View>: View {
         .onAppear {
             let path = component.relativePath
             let kind = component.kind
+            let bookmark = bookmark
+            let parent = parent
             DispatchQueue.global(qos: .userInitiated).async {
                 var stale = false
                 let root = bookmark.flatMap {
