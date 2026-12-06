@@ -1102,9 +1102,8 @@ struct DetailView: View {
                                         ? .red
                                         : badgeColor(for: sub.signatureState))
                             }
-                            if let ver = sub.bundleVersion {
-                                RowView(key: L10n.t(.versionLabel), value: ver)
-                            }
+                             if let version = sub.shortVersion { RowView(key: "CFBundleShortVersionString", value: version) }
+                             if let build = sub.buildVersion { RowView(key: "CFBundleVersion", value: build) }
                             if let exec = sub.executableName {
                                 RowView(key: "CFBundleExecutable", value: exec)
                             }
@@ -1586,6 +1585,8 @@ struct DetailView: View {
         case .kext:      return "externaldrive"
         case .plugin:    return "puzzlepiece.extension"
         case .loginItem: return "power"
+        case .executable: return "terminal"
+        case .systemExtension: return "puzzlepiece.extension"
         case .other:     return "shippingbox.fill"
         }
     }

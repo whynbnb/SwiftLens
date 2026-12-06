@@ -509,8 +509,18 @@ enum AppComparator {
 
     private static func subValue(_ sub: SubBundle) -> String {
         var parts: [String] = []
-        parts.append(sub.bundleVersion ?? "—")
+        if let id = sub.bundleIdentifier { parts.append(id) }
+        if let version = sub.shortVersion { parts.append("CFBundleShortVersionString: \(version)") }
+        if let build = sub.buildVersion { parts.append("CFBundleVersion: \(build)") }
         parts.append(sub.signatureState.localizedName)
+        parts.append(sub.validity.localizedName)
+        parts.append(sub.strictValidity.strictName)
+        if let runtime = sub.runtimeVersion { parts.append(runtime) }
+        if let identifier = sub.extensionPoint { parts.append(identifier) }
+        if let executable = sub.executableName { parts.append(executable) }
+        if let principalClass = sub.principalClass { parts.append(principalClass) }
+        if let serviceType = sub.xpcServiceType { parts.append(serviceType) }
+        if let runLoop = sub.xpcRunLoopType { parts.append(runLoop) }
         if !sub.architectures.isEmpty {
             parts.append(sub.architectures.joined(separator: ", "))
         }

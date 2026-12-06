@@ -182,6 +182,7 @@ enum BundleTreeReader {
         let breakdown: [SizeBreakdownItem]
         let privacyManifestURLs: [URL]
         let directorySizes: [String: UInt64]
+        let componentURLs: [URL]
     }
 
     static func read(bundleURL: URL, executableName: String?) -> Result {
@@ -195,6 +196,9 @@ enum BundleTreeReader {
         var dirSize: [String: UInt64] = [:]
         var dirFiles: [String: Int] = [:]
         var privacyManifestURLs: [URL] = []
+        var componentURLs: [URL] = []
+        let componentExtensions: Set<String> = ["app", "appex", "xpc", "framework", "plugin", "bundle", "kext", "systemextension", "dext", "qlgenerator", "mdimporter", "action"]
+        let componentDirectories: Set<String> = ["Frameworks", "EmbeddedFrameworks", "SharedFrameworks", "SystemFrameworks", "PlugIns", "XPCServices", "Helpers", "Extensions", "LoginItems", "SystemExtensions", "LaunchServices", "Spotlight", "QuickLook", "Automator"]
 
         if let enumerator = fm.enumerator(
             at: bundleURL,
@@ -207,6 +211,11 @@ enum BundleTreeReader {
                 let path = fileURL.path
                 guard path.hasPrefix(rootPath + "/") else { continue }
                 let rel = String(path.dropFirst(rootPath.count + 1))
+                let parent = fileURL.deletingLastPathComponent().lastPathComponent
+                if (isDirectory && (componentExtensions.contains(fileURL.pathExtension.lowercased()) || componentDirectories.contains(parent)))
+                    || (!isDirectory && ["Helpers", "LaunchServices", "LoginItems"].contains(parent)) {
+                    componentURLs.append(fileURL)
+                }
 
                 if isDirectory {
                     if dirSize[rel] == nil { dirSize[rel] = 0 }
@@ -344,7 +353,7 @@ enum BundleTreeReader {
             .sorted { $0.size > $1.size }
 
         return Result(tree: tree, totalSize: totalSize, breakdown: breakdownItems,
-                      privacyManifestURLs: privacyManifestURLs, directorySizes: dirSize)
+                      privacyManifestURLs: privacyManifestURLs, directorySizes: dirSize, componentURLs: componentURLs)
     }
 
     // MARK: 角色判定

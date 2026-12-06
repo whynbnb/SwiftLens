@@ -246,7 +246,8 @@ enum AppInfoLoader {
         }
 
         // 子 bundle 扫描
-        let subResult = SubBundleScanner.scan(parent: url)
+        let subResult = SubBundleScanner.scan(parent: url, candidates: treeResult.componentURLs,
+                                              directorySizes: treeResult.directorySizes, mainApp: isWrapped ? plistDirectory : nil)
 
         // 隐私清单 / App Store 收据
         let privacyManifests = PrivacyManifestReader.read(bundleURL: url, candidates: treeResult.privacyManifestURLs)
@@ -955,6 +956,13 @@ extension AppInfo {
                 ]
                 if let v = sub.extensionPoint { d["extensionPoint"] = v }
                 if let v = sub.xpcServiceType { d["xpcServiceType"] = v }
+                if let v = sub.shortVersion { d["shortVersion"] = v }
+                if let v = sub.buildVersion { d["buildVersion"] = v }
+                if let v = sub.executableName { d["executable"] = v }
+                if let v = sub.principalClass { d["principalClass"] = v }
+                if let v = sub.xpcRunLoopType { d["xpcRunLoopType"] = v }
+                if let v = sub.signatureType { d["signatureType"] = v }
+                if let v = sub.runtimeVersion { d["runtimeVersion"] = v }
                 return d
             },
             "dependencies": dependencies.map { dep -> [String: Any] in
