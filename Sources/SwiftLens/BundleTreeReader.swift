@@ -158,7 +158,7 @@ struct BundleNode: Identifiable {
     let omittedCount: Int
     let children: [BundleNode]
 
-    var id: String { path.isEmpty ? "." : path }
+    var id: String { isOmitted ? "/" + path : path.isEmpty ? "." : path }
     var isOmitted: Bool { omittedCount > 0 }
 }
 
@@ -194,7 +194,7 @@ struct BundleFileSnapshot: Equatable {
 /// 一次遍历同时得到：完整体积 / 顶级目录构成 / 限量的可视化文件树。
 enum BundleTreeReader {
 
-    /// 可视化树的最大节点数（不含合成节点）。
+    /// 可视化树的最大节点数（包括折叠提示）。
     private static let maxNodes = 4000
     /// 单个目录最多列出的子项数，其余折叠为「其余 N 项」。
     private static let maxChildrenPerDirectory = 200
@@ -354,7 +354,10 @@ enum BundleTreeReader {
                 return $0.name.localizedStandardCompare($1.name) == .orderedAscending
             }
 
-            let visibleCount = min(children.count, maxChildrenPerDirectory, max(0, budget - reserved))
+            let available = max(0, budget - reserved)
+            let needsOmission = children.count > min(maxChildrenPerDirectory, available)
+            let omissionBudget = needsOmission && available > 0 ? 1 : 0
+            let visibleCount = min(children.count, maxChildrenPerDirectory, available - omissionBudget)
             let visible = children.prefix(visibleCount)
             let folded = children.dropFirst(visibleCount)
 
@@ -369,7 +372,7 @@ enum BundleTreeReader {
                 nodes.append(makeNode(rel: child.rel, name: child.name,
                                        isDirectory: child.isDirectory,
                                        fileSize: child.size,
-                                       reserved: reserved + remainingSiblings))
+                                       reserved: reserved + remainingSiblings + omissionBudget))
             }
             for child in folded {
                 omittedSize += child.size
@@ -378,16 +381,19 @@ enum BundleTreeReader {
 
             if omittedCount > 0 {
                 truncated = true
-                nodes.append(BundleNode(
-                    path: rel.isEmpty ? "__omitted__" : rel + "/__omitted__",
-                    name: L10n.t(.treeOmitted),
-                    isDirectory: false,
-                    size: omittedSize,
-                    fileCount: omittedCount,
-                    role: nil,
-                    omittedCount: omittedCount,
-                    children: []
-                ))
+                if omissionBudget > 0 {
+                    budget -= 1
+                    nodes.append(BundleNode(
+                        path: rel.isEmpty ? "__omitted__" : rel + "/__omitted__",
+                        name: L10n.t(.treeOmitted),
+                        isDirectory: false,
+                        size: omittedSize,
+                        fileCount: omittedCount,
+                        role: nil,
+                        omittedCount: omittedCount,
+                        children: []
+                    ))
+                }
             }
 
             return BundleNode(path: rel, name: name, isDirectory: true,

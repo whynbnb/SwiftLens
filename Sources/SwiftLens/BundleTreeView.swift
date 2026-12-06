@@ -219,14 +219,14 @@ private struct BundleNodeRow: View {
             }
         }
         .contextMenu {
-            Button(L10n.t(.treeCopyPath)) {
-                copyToPasteboard(node.path.isEmpty ? node.name : node.path)
-            }
-            Button(L10n.t(.revealInFinder)) {
-                let url = node.path.isEmpty
-                    ? bundleURL
-                    : bundleURL.appendingPathComponent(node.path)
-                NSWorkspace.shared.activateFileViewerSelecting([url])
+            if !node.isOmitted {
+                Button(L10n.t(.treeCopyPath)) {
+                    copyToPasteboard(node.path.isEmpty ? node.name : node.path)
+                }
+                Button(L10n.t(.revealInFinder)) {
+                    let url = node.path.isEmpty ? bundleURL : bundleURL.appendingPathComponent(node.path)
+                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                }
             }
         }
     }
@@ -249,7 +249,7 @@ private struct BundleNodeRow: View {
 
     private var displayName: String {
         if node.isOmitted {
-            return "\(node.name) · \(node.fileCount)"
+            return "\(L10n.t(.treeOmitted)) · \(node.fileCount)"
         }
         return node.name
     }
