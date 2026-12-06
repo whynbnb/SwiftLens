@@ -442,14 +442,8 @@ struct CompareView: View {
 
     /// 对比窗口预填的是主窗口当前 app：若只有书签权限，解析书签后再读取。
     private func readingTarget(for url: URL) -> URL {
-        guard appState.currentAppURL?.standardizedFileURL.path == url.standardizedFileURL.path,
-              let data = appState.currentAppBookmark
-        else { return url }
-        var stale = false
-        return (try? URL(resolvingBookmarkData: data,
-                         options: [.withSecurityScope, .withoutUI],
-                         relativeTo: nil,
-                         bookmarkDataIsStale: &stale)) ?? url
+        guard appState.currentAppURL?.standardizedFileURL.path == url.standardizedFileURL.path else { return url }
+        return appState.readingURL(for: url, bookmark: appState.currentAppBookmark)
     }
 
     /// 语言切换后重建文案（判定依据 / 分区标题都是运行时本地化的）。

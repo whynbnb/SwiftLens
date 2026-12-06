@@ -79,6 +79,14 @@ struct ContentView: View {
                     }
                     if let info {
                         Button {
+                            let url = appState.readingURL(for: info.bundleURL, bookmark: appState.currentAppBookmark)
+                            handle(url: url, securityScoped: url.startAccessingSecurityScopedResource())
+                        } label: {
+                            Label(L10n.t(.rescanApp), systemImage: "arrow.clockwise")
+                        }
+                        .keyboardShortcut("r", modifiers: .command)
+                        .disabled(loading)
+                        Button {
                             NSWorkspace.shared.activateFileViewerSelecting([info.bundleURL])
                         } label: {
                             Label(L10n.t(.revealInFinder), systemImage: "folder")
@@ -136,6 +144,14 @@ struct ContentView: View {
         .navigationTitle(windowTitle)
         .onAppear { consumePendingOpen() }
         .onChange(of: appState.pendingOpenURL) { _, _ in consumePendingOpen() }
+        .alert(L10n.t(.inspectionFailed), isPresented: Binding(
+            get: { info != nil && lastError != nil },
+            set: { if !$0 { lastError = nil } }
+        )) {
+            Button(L10n.t(.close), role: .cancel) { lastError = nil }
+        } message: {
+            Text(lastError ?? "")
+        }
         // 设置 sheet 现在由 SwiftLensApp 统一管理，工具栏按钮只负责发通知
     }
 

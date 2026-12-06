@@ -128,7 +128,11 @@ final class AppState: ObservableObject {
     }
 
     func resolveRecentAppURL(_ entry: RecentAppEntry) -> URL? {
-        if let bookmark = entry.bookmark {
+        readingURL(for: URL(fileURLWithPath: entry.path), bookmark: entry.bookmark)
+    }
+
+    func readingURL(for url: URL, bookmark: Data?) -> URL {
+        if let bookmark {
             var stale = false
             if let url = try? URL(resolvingBookmarkData: bookmark,
                                   options: [.withSecurityScope, .withoutUI],
@@ -137,7 +141,7 @@ final class AppState: ObservableObject {
                 return url
             }
         }
-        return URL(fileURLWithPath: entry.path)
+        return url
     }
 
     /// 轻量有效性检查：路径存在且是含 Info.plist 的 bundle。

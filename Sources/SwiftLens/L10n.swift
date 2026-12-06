@@ -218,6 +218,8 @@ enum L10n {
         case compatibilityDependencyIssues
         case compatibilityUnverifiedDeps
         case compatibilityOptionalDeps
+        case rescanApp
+        case inspectionFailed
         case cmpBundleFiles
         case cmpContentUnverified
         case cmpUnreadableApp
@@ -694,6 +696,7 @@ enum L10n {
         .compatibilityTooOld: "目标 macOS 低于包内声明的要求", .compatibilityOtherPlatform: "此切片包含非 macOS 的构建声明，无法直接以该声明判断目标 macOS。",
         .compatibilityDependencyIssues: "直接必需依赖的问题", .compatibilityUnverifiedDeps: "未验证的必需依赖（含系统共享缓存候选）",
         .compatibilityOptionalDeps: "弱链接与延迟加载依赖",
+        .rescanApp: "重新扫描", .inspectionFailed: "无法读取应用",
         .cmpBundleFiles: "包内文件差异", .cmpContentUnverified: "文件内容未验证",
         .cmpFilterPlaceholder: "筛选差异项…",
         .cmpIdentity: "基本信息", .cmpSize: "体积与构成", .cmpStructure: "结构变化",
@@ -1028,6 +1031,7 @@ enum L10n {
         .compatibilityTooOld: "Target macOS is below a declared requirement", .compatibilityOtherPlatform: "This slice declares a non-macOS platform. Its minimum OS cannot be compared directly with the target macOS.",
         .compatibilityDependencyIssues: "Required direct dependency issues", .compatibilityUnverifiedDeps: "Unverified required dependencies (including system shared-cache candidates)",
         .compatibilityOptionalDeps: "Weak-linked and lazy-loaded dependencies",
+        .rescanApp: "Rescan", .inspectionFailed: "Could Not Read App",
         .cmpBundleFiles: "Bundle file differences", .cmpContentUnverified: "File contents unverified",
         .cmpFilterPlaceholder: "Filter differences…",
         .cmpIdentity: "Identity & basics", .cmpSize: "Size & composition", .cmpStructure: "Structure changes",
