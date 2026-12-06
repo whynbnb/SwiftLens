@@ -72,7 +72,8 @@ struct CompareView: View {
                             info: oldInfo,
                             onPick: { pick(slot: .old) },
                             onClear: { oldURL = nil; oldInfo = nil },
-                            onDropURL: { url in set(url, for: .old) })
+                            onDropURL: { url in set(url, for: .old) },
+                            recentMenu: { recentMenu(for: .old) })
             Button {
                 swap(&oldURL, &newURL)
             } label: {
@@ -89,7 +90,8 @@ struct CompareView: View {
                             info: newInfo,
                             onPick: { pick(slot: .new) },
                             onClear: { newURL = nil; newInfo = nil },
-                            onDropURL: { url in set(url, for: .new) })
+                            onDropURL: { url in set(url, for: .new) },
+                            recentMenu: { recentMenu(for: .new) })
         }
     }
 
@@ -366,6 +368,23 @@ struct CompareView: View {
 
     private enum Slot { case old, new }
 
+    @ViewBuilder
+    private func recentMenu(for slot: Slot) -> some View {
+        if appState.recentAppsEnabled, !appState.recentApps.isEmpty {
+            Menu(L10n.t(.recentApps)) {
+                ForEach(appState.recentApps) { entry in
+                    let status = appState.recentAppStatus(entry)
+                    Button {
+                        if let url = appState.resolveRecentAppURL(entry) { set(url, for: slot) }
+                    } label: {
+                        Label(status == .valid ? entry.name : "\(entry.name) — \(status.localizedName)", systemImage: status.icon)
+                    }
+                    .disabled(status != .valid)
+                }
+            }.fixedSize()
+        }
+    }
+
     private func pick(slot: Slot) {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = false
@@ -455,13 +474,14 @@ struct CompareView: View {
 
 // MARK: - 版本槽
 
-private struct CompareSlotView: View {
+private struct CompareSlotView<RecentMenu: View>: View {
     let title: String
     let url: URL?
     let info: AppInfo?
     let onPick: () -> Void
     let onClear: () -> Void
     let onDropURL: (URL) -> Void
+    @ViewBuilder let recentMenu: () -> RecentMenu
 
     @State private var isTargeted = false
 
@@ -471,6 +491,7 @@ private struct CompareSlotView: View {
                 Text(title)
                     .font(.subheadline.weight(.semibold))
                 Spacer()
+                recentMenu()
                 if url != nil {
                     Button(L10n.t(.cmpChange), action: onPick)
                         .buttonStyle(.link).font(.caption)
