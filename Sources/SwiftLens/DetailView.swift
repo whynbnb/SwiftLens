@@ -889,6 +889,24 @@ struct DetailView: View {
                     RowView(key: L10n.t(label), value: CodeSignReader.statusDescription(status))
                 }
             }
+            if !cs.strictIssues.isEmpty {
+                DisclosureGroup(L10n.t(.signatureFailureDetails)) {
+                    ForEach(cs.strictIssues, id: \.self) { issue in
+                        HStack {
+                            RowView(key: L10n.t(issue.kind.title), value: issue.value)
+                            if let path = issue.path, issue.kind != .missing {
+                                Button {
+                                    NSWorkspace.shared.activateFileViewerSelecting([info.bundleURL.appendingPathComponent(path)])
+                                } label: {
+                                    Image(systemName: "folder")
+                                }
+                                .help(L10n.t(.revealInFinder))
+                                .accessibilityLabel(L10n.t(.revealInFinder))
+                            }
+                        }
+                    }
+                }
+            }
 
             Divider().padding(.vertical, 2)
             Text(L10n.t(.consistencyCheck))

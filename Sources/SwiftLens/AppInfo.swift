@@ -629,6 +629,9 @@ extension AppInfo {
         for (label, status) in [(L10n.Key.validity, cs.basicStatus), (.strictValidation, cs.strictStatus), (.signState, cs.inspectionStatus)] {
             if let status, status != 0 { lines.append("  \(L10n.t(label)): \(CodeSignReader.statusDescription(status))") }
         }
+        for issue in cs.strictIssues {
+            lines.append("  \(L10n.t(issue.kind.title)): \(issue.value)")
+        }
         if let ticket = cs.hasStapledTicket { lines.append("  \(L10n.t(.stapledTicket)): \(ticket ? "YES" : "NO")") }
         if let time = cs.secureTimestamp { lines.append("  \(L10n.t(.secureTimestamp)): \(Self.isoFormatter.string(from: time))") }
         if let requirement = cs.designatedRequirement { lines.append("  \(L10n.t(.designatedRequirement)): \(requirement)") }
@@ -925,6 +928,9 @@ extension AppInfo {
                 "distribution": cs.distribution.rawValue,
                 "basicStatus": cs.basicStatus as Any? ?? NSNull(),
                 "strictStatus": cs.strictStatus as Any? ?? NSNull(),
+                "strictIssues": cs.strictIssues.map {
+                    ["kind": $0.kind.rawValue, "value": $0.value, "relativePath": $0.path as Any? ?? NSNull()]
+                },
                 "inspectionStatus": cs.inspectionStatus as Any? ?? NSNull(),
                 "stapledTicket": cs.hasStapledTicket as Any? ?? NSNull(),
                 "secureTimestamp": cs.secureTimestamp.map { Self.isoFormatter.string(from: $0) } as Any? ?? NSNull(),

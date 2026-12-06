@@ -194,6 +194,13 @@ enum L10n {
         case cmpByDirectory
         case cmpLargestGrowth
         case cmpLargestReduction
+        case signatureFailureDetails
+        case signatureResourceAdded
+        case signatureResourceAltered
+        case signatureResourceMissing
+        case signatureResourceSideband
+        case signatureResourceRecursive
+        case signatureFailedComponent
         case cmpBundleFiles
         case cmpContentUnverified
         case cmpUnreadableApp
@@ -658,6 +665,10 @@ enum L10n {
         .largestFiles: "最大文件（最多 15 项）", .cmpSizeAttribution: "体积变化来源",
         .cmpByDirectory: "按顶层目录统计", .cmpLargestGrowth: "增长最多的文件（最多 10 项）",
         .cmpLargestReduction: "减少最多的文件（最多 10 项）",
+        .signatureFailureDetails: "严格验签失败详情", .signatureResourceAdded: "未封签的新增资源",
+        .signatureResourceAltered: "封签不匹配的资源", .signatureResourceMissing: "缺失的封签资源",
+        .signatureResourceSideband: "附加数据无效的资源", .signatureResourceRecursive: "递归引用的资源",
+        .signatureFailedComponent: "验签失败的组件",
         .cmpBundleFiles: "包内文件差异", .cmpContentUnverified: "文件内容未验证",
         .cmpFilterPlaceholder: "筛选差异项…",
         .cmpIdentity: "基本信息", .cmpSize: "体积与构成", .cmpStructure: "结构变化",
@@ -980,6 +991,10 @@ enum L10n {
         .largestFiles: "Largest files (up to 15)", .cmpSizeAttribution: "Where the size changed",
         .cmpByDirectory: "By top-level directory", .cmpLargestGrowth: "Largest file increases (up to 10)",
         .cmpLargestReduction: "Largest file decreases (up to 10)",
+        .signatureFailureDetails: "Strict validation failure details", .signatureResourceAdded: "Added unsealed resource",
+        .signatureResourceAltered: "Modified sealed resource", .signatureResourceMissing: "Missing sealed resource",
+        .signatureResourceSideband: "Resource with invalid sideband data", .signatureResourceRecursive: "Recursively referenced resource",
+        .signatureFailedComponent: "Component that failed validation",
         .cmpBundleFiles: "Bundle file differences", .cmpContentUnverified: "File contents unverified",
         .cmpFilterPlaceholder: "Filter differences…",
         .cmpIdentity: "Identity & basics", .cmpSize: "Size & composition", .cmpStructure: "Structure changes",

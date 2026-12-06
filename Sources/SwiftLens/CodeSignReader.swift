@@ -71,12 +71,35 @@ struct CodeSignInfo {
     let strictValidity: Validity
     let basicStatus: OSStatus?
     let strictStatus: OSStatus?
+    let strictIssues: [ValidationIssue]
     let distribution: Distribution
     let notarization: Notarization
     let hasStapledTicket: Bool?
     let secureTimestamp: Date?
     let designatedRequirement: String?
     let inspectionStatus: OSStatus?
+
+    struct ValidationIssue: Codable, Hashable {
+        enum Kind: String, Codable {
+            case added, altered, missing, sideband, recursive, component, architecture
+
+            var title: L10n.Key {
+                switch self {
+                case .added: .signatureResourceAdded
+                case .altered: .signatureResourceAltered
+                case .missing: .signatureResourceMissing
+                case .sideband: .signatureResourceSideband
+                case .recursive: .signatureResourceRecursive
+                case .component: .signatureFailedComponent
+                case .architecture: .architectures
+                }
+            }
+        }
+
+        let kind: Kind
+        let value: String
+        let path: String?
+    }
 
     /// 证书链详情（subject / issuer / 有效期 / SHA-256 指纹）
     struct CertificateInfo: Identifiable {
@@ -292,7 +315,7 @@ enum CodeSignReader {
         }()
 
         let basicStatus = validationStatus(code: code, strict: false)
-        let strictStatus = validationStatus(code: code, strict: true)
+        let (strictStatus, strictIssues) = strictValidation(code: code, bundleURL: bundleURL)
         let validity = validity(for: basicStatus)
         let distribution = distribution(code: code, state: state, leaf: authorities.first)
         let strictValidity: CodeSignInfo.Validity = isWrappedIOSApp && distribution == .iosAppStore
@@ -373,6 +396,7 @@ enum CodeSignReader {
             strictValidity: strictValidity,
             basicStatus: basicStatus,
             strictStatus: strictStatus,
+            strictIssues: strictIssues,
             distribution: distribution,
             notarization: notarization,
             hasStapledTicket: hasStapledTicket,
@@ -528,8 +552,48 @@ enum CodeSignReader {
     /// 附加 kSecCSCheckAllArchitectures, 对 fat 二进制所有切片(arm64/x86_64)都做校验,
     /// 而非仅校验当前主机架构切片。
     static func validationStatus(code: SecStaticCode, strict: Bool) -> OSStatus {
+        SecStaticCodeCheckValidity(code, validationFlags(strict: strict), nil)
+    }
+
+    private static func validationFlags(strict: Bool) -> SecCSFlags {
         let validation = strict ? kSecCSStrictValidate | kSecCSCheckNestedCode : kSecCSBasicValidateOnly
-        return SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: validation | kSecCSCheckAllArchitectures), nil)
+        return SecCSFlags(rawValue: validation | kSecCSCheckAllArchitectures)
+    }
+
+    private static func strictValidation(code: SecStaticCode, bundleURL: URL) -> (OSStatus, [CodeSignInfo.ValidationIssue]) {
+        var error: Unmanaged<CFError>?
+        let status = SecStaticCodeCheckValidityWithErrors(code, validationFlags(strict: true), nil, &error)
+        guard let error = error?.takeRetainedValue(), status != errSecSuccess,
+              let info = CFErrorCopyUserInfo(error) as? [String: Any] else { return (status, []) }
+
+        let roots = [bundleURL.standardizedFileURL.path, bundleURL.resolvingSymlinksInPath().standardizedFileURL.path]
+        let rootPrefixes = roots.flatMap { root -> [String] in
+            if root.hasPrefix("/var/") { return [root + "/", "/private" + root + "/"] }
+            return [root + "/"]
+        }
+        let keys: [(CFString, CodeSignInfo.ValidationIssue.Kind)] = [
+            (kSecCFErrorResourceMissing, .missing), (kSecCFErrorResourceAltered, .altered),
+            (kSecCFErrorResourceAdded, .added), (kSecCFErrorResourceSideband, .sideband),
+            (kSecCFErrorResourceRecursive, .recursive), (kSecCFErrorPath, .component),
+            (kSecCFErrorArchitecture, .architecture)
+        ]
+        var issues: [CodeSignInfo.ValidationIssue] = []
+        for (key, kind) in keys {
+            guard let value = info[key as String] else { continue }
+            for entry in (value as? [Any]) ?? [value] {
+                let text = entry as? String
+                let url = (entry as? URL) ?? text.flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : nil }
+                if let url, url.isFileURL {
+                    let path = url.standardizedFileURL.path
+                    let relative = rootPrefixes.first { path.hasPrefix($0) }.map { String(path.dropFirst($0.count)) }
+                    issues.append(.init(kind: kind, value: relative ?? path, path: relative))
+                } else if let text {
+                    issues.append(.init(kind: kind, value: text, path: nil))
+                }
+            }
+        }
+        var seen: Set<CodeSignInfo.ValidationIssue> = []
+        return (status, issues.filter { seen.insert($0).inserted })
     }
 
     /// 严格验证: 在基础验证之上校验资源封印 (CodeResources)、嵌套代码等。
@@ -577,6 +641,7 @@ enum CodeSignReader {
             strictValidity: .untested,
             basicStatus: nil,
             strictStatus: nil,
+            strictIssues: [],
             distribution: .unknown,
             notarization: unsigned ? .notApplicable : .unverified,
             hasStapledTicket: nil,
