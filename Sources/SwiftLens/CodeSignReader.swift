@@ -294,7 +294,7 @@ enum CodeSignReader {
         let basicStatus = validationStatus(code: code, strict: false)
         let strictStatus = validationStatus(code: code, strict: true)
         let validity = validity(for: basicStatus)
-        let distribution = distribution(state: state, authorities: authorities)
+        let distribution = distribution(code: code, state: state, leaf: authorities.first)
         let strictValidity: CodeSignInfo.Validity = isWrappedIOSApp && distribution == .iosAppStore
             && (strictStatus == errSecCSWeakResourceEnvelope || strictStatus == errSecCSWeakResourceRules)
             ? .untested : Self.validity(for: strictStatus)
@@ -543,14 +543,24 @@ enum CodeSignReader {
         }
     }
 
-    private static func distribution(state: CodeSignInfo.SignedState,
-                                     authorities: [String]) -> CodeSignInfo.Distribution {
-        guard state == .signed, let leaf = authorities.first else { return .unknown }
-        if leaf == "macOS Software Signing" { return .appleSystem }
-        if leaf == "Apple Mac OS Application Signing" { return .macAppStore }
-        if leaf == "Apple iPhone OS Application Signing" { return .iosAppStore }
-        if leaf.hasPrefix("Developer ID Application:") { return .devID }
-        return .unknown
+    private static func distribution(code: SecStaticCode, state: CodeSignInfo.SignedState,
+                                     leaf: String?) -> CodeSignInfo.Distribution {
+        guard state == .signed, let leaf else { return .unknown }
+        let channel: CodeSignInfo.Distribution
+        switch leaf {
+        case "macOS Software Signing": channel = .appleSystem
+        case "Apple Mac OS Application Signing": channel = .macAppStore
+        case "Apple iPhone OS Application Signing": channel = .iosAppStore
+        case _ where leaf.hasPrefix("Developer ID Application:"): channel = .devID
+        default: return .unknown
+        }
+        // 分发渠道依赖 Apple 证书链；证书显示名仅用来选择要核对的类别。
+        let expression = channel == .appleSystem ? "anchor apple" : "anchor apple generic"
+        var requirement: SecRequirement?
+        guard SecRequirementCreateWithString(expression as CFString, [], &requirement) == errSecSuccess,
+              let requirement else { return .unknown }
+        let flags = SecCSFlags(rawValue: kSecCSBasicValidateOnly | kSecCSCheckAllArchitectures)
+        return SecStaticCodeCheckValidity(code, flags, requirement) == errSecSuccess ? channel : .unknown
     }
 
     static func statusDescription(_ status: OSStatus) -> String {

@@ -201,6 +201,7 @@ enum L10n {
         case cmpEvidenceStructure
         case cmpConcernBundleID
         case cmpConcernTeam
+        case cmpConcernDistribution
         case cmpConcernName
         case cmpConcernExec
         case cmpConcernStructure
@@ -647,6 +648,7 @@ enum L10n {
         .cmpEvidenceNameSimilar: "应用名称相近", .cmpEvidenceExec: "可执行文件名相同",
         .cmpEvidenceStructure: "内嵌结构高度重合",
         .cmpConcernBundleID: "Bundle ID 不同", .cmpConcernTeam: "Team ID 不同",
+        .cmpConcernDistribution: "签名分发渠道不同",
         .cmpConcernName: "应用名称不同", .cmpConcernExec: "可执行文件名不同",
         .cmpConcernStructure: "内嵌结构差异较大",
         .cmpConcernSigning: "任一侧为 Ad-hoc 或未签名，缺少身份证据",
@@ -961,6 +963,7 @@ enum L10n {
         .cmpEvidenceNameSimilar: "Similar app name", .cmpEvidenceExec: "Same executable name",
         .cmpEvidenceStructure: "Embedded structure largely matches",
         .cmpConcernBundleID: "Different bundle ID", .cmpConcernTeam: "Different Team ID",
+        .cmpConcernDistribution: "Different signing distribution channels",
         .cmpConcernName: "Different app name", .cmpConcernExec: "Different executable name",
         .cmpConcernStructure: "Embedded structure differs substantially",
         .cmpConcernSigning: "At least one side is ad-hoc or unsigned; identity evidence is weak",

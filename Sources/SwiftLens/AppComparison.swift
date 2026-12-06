@@ -124,6 +124,8 @@ enum AppComparator {
         let newCert = new.codeSign.certificates.first?.sha256
         let certSame = oldCert != nil && oldCert == newCert
         let teamsConflict = oldTeam != nil && newTeam != nil && !teamSame
+        let distributionConflict = old.codeSign.distribution != .unknown && new.codeSign.distribution != .unknown
+            && old.codeSign.distribution != new.codeSign.distribution
         let signedIDSame = old.codeSign.validity == .valid && new.codeSign.validity == .valid
             && old.codeSign.identifier != nil && old.codeSign.identifier == new.codeSign.identifier
         let genericExecutables: Set<String> = ["app", "application", "launcher", "main", "run", "start", "electron", "java", "python", "executable", "bootstrap"]
@@ -144,6 +146,7 @@ enum AppComparator {
         } else if oldTeam != nil || newTeam != nil {
             concerns.append(L10n.t(.cmpConcernTeam))
         }
+        if distributionConflict { concerns.append(L10n.t(.cmpConcernDistribution)) }
 
         if nameSame {
             score += 25
@@ -186,9 +189,9 @@ enum AppComparator {
         if teamsConflict {
             score = min(score, 49)
             level = .uncertain
-        } else if bundleIDSame || (score >= 50 && (nameSame || distinctiveExecutable)) || (signedIDSame && certSame) {
+        } else if !distributionConflict && (bundleIDSame || (score >= 50 && (nameSame || distinctiveExecutable)) || (signedIDSame && certSame)) {
             level = .confirmed
-        } else if distinctiveExecutable || (score >= 35 && (nameSame || structure.common > 0)) {
+        } else if bundleIDSame || distinctiveExecutable || (score >= 35 && (nameSame || structure.common > 0)) {
             level = .likely
         } else {
             level = .uncertain
