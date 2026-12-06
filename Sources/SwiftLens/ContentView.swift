@@ -7,6 +7,7 @@ struct ContentView: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.openSettings) private var openSettings
     @Environment(\.openWindow) private var openWindow
+    @AppStorage("swiftlens.twoColumnReport") private var twoColumnReport = false
     @State private var info: AppInfo?
     @State private var loading: Bool = false
     @State private var dropHover: Bool = false
@@ -24,7 +25,7 @@ struct ContentView: View {
                 // 加载期间不渲染旧 DetailView，避免它继续控制窗口标题
                 Color.clear
             } else if let info = info {
-                DetailView(info: info)
+                DetailView(info: info, twoColumnReport: twoColumnReport)
                     .id("\(appState.language.rawValue)-\(info.bundleURL.path)")
             } else {
                 placeholder
@@ -133,7 +134,7 @@ struct ContentView: View {
                     }
                     Divider()
                     Toggle(L10n.t(.showFileTree), isOn: $appState.showFileTree)
-                    Toggle(L10n.t(.twoColumnReport), isOn: $appState.twoColumnReport)
+                    Toggle(L10n.t(.twoColumnReport), isOn: $twoColumnReport)
                     Divider()
                     Button {
                         openWindow(id: "compare")

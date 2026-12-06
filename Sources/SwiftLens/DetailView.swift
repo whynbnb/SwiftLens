@@ -4,6 +4,7 @@ import AppKit
 /// 详情面板：以分区形式展示 .app 信息。
 struct DetailView: View {
     let info: AppInfo
+    let twoColumnReport: Bool
     @EnvironmentObject private var appState: AppState
     @State private var searchText: String = ""
     @State private var searchDestination: DetailAnchor?
@@ -105,7 +106,7 @@ struct DetailView: View {
     }
 
     private var reportSections: some View {
-        let layout = appState.twoColumnReport
+        let layout = twoColumnReport
             ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
             : AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
         return layout {
@@ -148,7 +149,7 @@ struct DetailView: View {
             }
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         }
-        .environment(\.compactReportRows, appState.twoColumnReport)
+        .environment(\.compactReportRows, twoColumnReport)
     }
 
     // MARK: 搜索
