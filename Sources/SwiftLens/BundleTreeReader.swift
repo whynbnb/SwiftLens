@@ -212,6 +212,8 @@ enum BundleTreeReader {
         let fm = FileManager.default
         let bundleURL = bundleURL.resolvingSymlinksInPath().standardizedFileURL
         let rootPath = bundleURL.path
+        // Foundation 可能用 /private/var 返回通过 /var 打开的项目。
+        let rootPrefixes = [rootPath + "/", "/private" + rootPath + "/"]
 
         var totalSize: UInt64 = 0
         var totalFiles = 0
@@ -243,8 +245,11 @@ enum BundleTreeReader {
                 let isLink = values?.isSymbolicLink == true
                 let isDirectory = values?.isDirectory == true && !isLink
                 let path = fileURL.path
-                guard path.hasPrefix(rootPath + "/") else { continue }
-                let rel = String(path.dropFirst(rootPath.count + 1))
+                guard let rootPrefix = rootPrefixes.first(where: { path.hasPrefix($0) }) else {
+                    scanComplete = false
+                    continue
+                }
+                let rel = String(path.dropFirst(rootPrefix.count))
                 if let role = roleFor(rel: rel, name: fileURL.lastPathComponent, isDirectory: isDirectory,
                                       executableName: executableName) { roles.insert(role) }
                 let parent = fileURL.deletingLastPathComponent().lastPathComponent
