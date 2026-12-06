@@ -567,7 +567,7 @@ private struct CompareSlotView<AdditionalInputs: View>: View {
                             .lineLimit(1)
                             .truncationMode(.middle)
                         if url?.pathExtension.lowercased() == ComparisonSnapshot.fileExtension {
-                            Text("\(L10n.t(.snapshotCaptured)): \(info.capturedAt.formatted())")
+                            Text("\(L10n.t(.snapshotCaptured)): \(info.capturedAt.formatted(.iso8601))")
                                 .font(.caption2).foregroundStyle(.secondary)
                         }
                     }
