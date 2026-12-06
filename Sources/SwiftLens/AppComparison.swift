@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - 版本对比模型
 
-enum DiffKind {
+enum DiffKind: String {
     case unchanged
     case changed
     case added
@@ -30,7 +30,7 @@ struct DiffSection: Identifiable {
 }
 
 /// 两个 bundle 是否属于同一软件的判定等级。
-enum SoftwareMatchLevel {
+enum SoftwareMatchLevel: String {
     case confirmed      // Bundle ID 相同，或多项强证据
     case likely         // 证据足够，可以对比
     case uncertain      // 证据不足，默认拒绝
@@ -70,6 +70,85 @@ struct AppComparison {
 
     var sizeDelta: Int64 { Int64(new.fileSize) - Int64(old.fileSize) }
     var fileDelta: Int { new.bundleTree.totalFiles - old.bundleTree.totalFiles }
+
+    var highlights: [DiffSection] {
+        let identityFields: Set<String> = [
+            "CFBundleIdentifier", "LSMinimumSystemVersion", "TeamIdentifier", L10n.t(.signState),
+            L10n.t(.validity), L10n.t(.strictValidation), L10n.t(.distribution), L10n.t(.notarization),
+            L10n.t(.stapledTicket), L10n.t(.cmpSandbox), L10n.t(.hardenedRuntime), L10n.t(.libraryValidation)
+        ]
+        return sections.compactMap { section in
+            let changes = section.items.filter(\.hasChange)
+            let selected: [DiffItem]
+            switch section.id {
+            case "identity": selected = changes.filter { identityFields.contains($0.label) }
+            case "arch": selected = changes.filter { $0.kind == .added || $0.kind == .removed }
+            case "entitlements", "subBundles", "launchAgents", "privacy": selected = changes
+            default: return nil
+            }
+            return selected.isEmpty ? nil : DiffSection(id: section.id, title: section.title, items: selected)
+        }
+    }
+
+    var unverifiedCount: Int {
+        sections.reduce(0) { $0 + $1.items.filter { $0.kind == .unverified }.count }
+    }
+
+    var inputsComplete: Bool { old.bundleTree.scanComplete && new.bundleTree.scanComplete }
+
+    func report(asJSON: Bool, manuallyConfirmed: Bool) -> String? {
+        func version(_ info: AppInfo) -> [String: Any] {
+            ["name": info.displayName ?? info.bundleName ?? info.bundleURL.lastPathComponent,
+             "bundleIdentifier": info.bundleIdentifier as Any? ?? NSNull(),
+             "version": info.bundleShortVersion as Any? ?? NSNull(),
+             "build": info.bundleVersion as Any? ?? NSNull()]
+        }
+        let reported = sections.filter { $0.items.contains { $0.kind != .unchanged } }
+        if asJSON {
+            let payload: [String: Any] = [
+                "formatVersion": 1, "old": version(old), "new": version(new),
+                "identityMatch": match.level.rawValue, "manuallyConfirmed": manuallyConfirmed,
+                "bundleScanComplete": inputsComplete, "sizeDelta": sizeDelta, "fileCountDelta": fileDelta,
+                "changedCount": changedCount, "unverifiedCount": unverifiedCount,
+                "sections": reported.map { section in
+                    ["id": section.id, "title": section.title,
+                     "items": section.items.filter { $0.kind != .unchanged }.map { item in
+                        ["id": item.id, "label": item.label, "kind": item.kind.rawValue,
+                         "oldDisplayValue": item.oldValue as Any? ?? NSNull(),
+                         "newDisplayValue": item.newValue as Any? ?? NSNull()]
+                     }]
+                }
+            ]
+            guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]) else { return nil }
+            return String(data: data, encoding: .utf8)
+        }
+
+        func escaped(_ value: String) -> String {
+            let specials = CharacterSet(charactersIn: "\\`*_{}[]()<>#+-.!|~&")
+            return value.components(separatedBy: .newlines).joined(separator: " ").unicodeScalars.map {
+                specials.contains($0) ? "\\\($0)" : String($0)
+            }.joined()
+        }
+        func description(_ info: AppInfo) -> String {
+            let name = info.displayName ?? info.bundleName ?? info.bundleURL.lastPathComponent
+            return [name, info.bundleShortVersion, info.bundleVersion.map { "(\($0))" }, info.bundleIdentifier]
+                .compactMap { $0 }.map(escaped).joined(separator: " · ")
+        }
+        var lines = ["# \(L10n.t(.compareWindowTitle))", "", "\(description(old)) → \(description(new))", "",
+                     "- \(L10n.t(.cmpDifferences)): \(changedCount)",
+                     "- \(L10n.t(.cmpUnverifiedCount)): \(unverifiedCount)",
+                     "- \(L10n.t(.cmpSizeDelta)): \(sizeDelta) \(L10n.t(.bytesUnit))"]
+        if !inputsComplete { lines.append("- \(L10n.t(.bundleScanIncomplete))") }
+        if manuallyConfirmed { lines.append("- \(L10n.t(.cmpForced))") }
+        for section in reported {
+            lines += ["", "## \(escaped(section.title))", ""]
+            for item in section.items where item.kind != .unchanged {
+                let label = item.kind == .unverified ? "\(item.label) (\(L10n.t(.cmpContentUnverified)))" : item.label
+                lines.append("- **\(escaped(label))**: \(escaped(item.oldValue ?? "—")) → \(escaped(item.newValue ?? "—"))")
+            }
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
 }
 
 enum AppComparator {

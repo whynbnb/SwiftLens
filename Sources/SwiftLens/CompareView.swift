@@ -41,6 +41,7 @@ struct CompareView: View {
                         if comparison.caution {
                             cautionBanner
                         }
+                        highlightsCard(comparison)
                         controlsRow
                         sectionsView(comparison)
                     }
@@ -114,7 +115,7 @@ struct CompareView: View {
 
     private func summaryCard(_ cmp: AppComparison) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            if !cmp.old.bundleTree.scanComplete || !cmp.new.bundleTree.scanComplete {
+            if !cmp.inputsComplete {
                 Label(L10n.t(.bundleScanIncomplete), systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.orange)
             }
@@ -127,6 +128,9 @@ struct CompareView: View {
             }
             HStack(spacing: 18) {
                 stat(L10n.t(.cmpDifferences), "\(cmp.changedCount)")
+                if cmp.unverifiedCount > 0 {
+                    stat(L10n.t(.cmpUnverifiedCount), "\(cmp.unverifiedCount)")
+                }
                 stat(L10n.t(.cmpSizeDelta), sizeDeltaText(cmp))
                 stat(L10n.t(.cmpFileCount), fileDeltaText(cmp))
                 stat(L10n.t(.cmpSimilarity), "\(cmp.match.similarity)%")
@@ -157,6 +161,40 @@ struct CompareView: View {
             }
         }
         .padding(14)
+        .background(RoundedRectangle(cornerRadius: 10).fill(.quaternary.opacity(0.25)))
+    }
+
+    private func highlightsCard(_ cmp: AppComparison) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(L10n.t(.cmpHighlights)).font(.headline)
+                Spacer()
+                Menu(L10n.t(.cmpCopyReport)) {
+                    Button(L10n.t(.cmpCopyMarkdown)) {
+                        if let text = cmp.report(asJSON: false, manuallyConfirmed: forceCompare) { copyToPasteboard(text) }
+                    }
+                    Button(L10n.t(.copyJSON)) {
+                        if let text = cmp.report(asJSON: true, manuallyConfirmed: forceCompare) { copyToPasteboard(text) }
+                    }
+                }
+                .fixedSize()
+            }
+            let highlights = cmp.highlights
+            if highlights.isEmpty {
+                Text(L10n.t(.cmpNoHighlights)).font(.caption).foregroundStyle(.secondary)
+            }
+            ForEach(highlights) { section in
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("\(section.title) · \(section.items.count)").font(.caption.weight(.semibold))
+                    ForEach(section.items.prefix(3)) { item in
+                        Text("\(item.label): \(item.oldValue ?? "—") → \(item.newValue ?? "—")")
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 10).fill(.quaternary.opacity(0.25)))
     }
 
