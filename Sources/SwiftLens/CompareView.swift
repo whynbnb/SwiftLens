@@ -577,13 +577,19 @@ private struct CompareSlotView<AdditionalInputs: View>: View {
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
                     .truncationMode(.middle)
+            } else if let url {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(url.lastPathComponent).font(.headline)
+                    Text(url.path).font(.caption2).foregroundStyle(.secondary)
+                }
+                .lineLimit(1).truncationMode(.middle).help(url.path)
+                .frame(maxWidth: .infinity, minHeight: 74, alignment: .leading)
             } else {
                 Button(action: onPick) {
                     VStack(spacing: 6) {
                         Image(systemName: "square.and.arrow.down")
                             .font(.system(size: 20, weight: .light))
-                        Text(L10n.t(.cmpDropHint))
-                            .font(.caption)
+                        Text(L10n.t(.cmpDropHint)).font(.caption)
                     }
                     .frame(maxWidth: .infinity, minHeight: 74)
                     .contentShape(Rectangle())
