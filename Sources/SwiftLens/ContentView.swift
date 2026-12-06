@@ -275,8 +275,8 @@ struct ContentView: View {
                 self.pendingTitle = nil
                 self.info = result
                 self.loading = false
-                self.appState.currentAppURL = work
                 self.appState.currentAppBookmark = bookmark
+                self.appState.currentAppURL = work
                 self.appState.recordRecentApp(
                     url: work,
                     name: result.displayName ?? result.bundleName

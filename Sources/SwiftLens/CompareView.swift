@@ -245,8 +245,7 @@ struct CompareView: View {
             return items.isEmpty ? nil : (section, items)
         }
         if visible.isEmpty {
-            Text(L10n.t(filter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || cmp.changedCount == 0
-                        ? .cmpNoChanges : .cmpNoResults))
+            Text(L10n.t(filter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .cmpNoChanges : .cmpNoResults))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .padding(16)
@@ -353,6 +352,7 @@ struct CompareView: View {
             return
         }
         isLoading = true
+        let language = appState.language
         DispatchQueue.global(qos: .userInitiated).async {
             func load(_ url: URL) -> AppInfo? {
                 let access = url.startAccessingSecurityScopedResource()
@@ -361,16 +361,18 @@ struct CompareView: View {
             }
             let loadedOld = load(old)
             let loadedNew = loadedOld == nil ? nil : load(new)
+            let result = loadedOld.flatMap { left in loadedNew.map { AppComparator.compare(old: left, new: $0) } }
+            let unreadable = loadedOld == nil ? old : new
             DispatchQueue.main.async {
                 guard token == loadToken, oldURL == old, newURL == new else { return }
                 isLoading = false
-                guard let loadedOld, let loadedNew else {
-                    failedURL = loadedOld == nil ? old : new
+                guard let result else {
+                    failedURL = unreadable
                     return
                 }
-                oldInfo = loadedOld
-                newInfo = loadedNew
-                comparison = AppComparator.compare(old: loadedOld, new: loadedNew)
+                oldInfo = result.old
+                newInfo = result.new
+                comparison = language == appState.language ? result : AppComparator.compare(old: result.old, new: result.new)
             }
         }
     }

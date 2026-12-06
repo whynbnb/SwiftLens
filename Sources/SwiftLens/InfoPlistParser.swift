@@ -67,32 +67,24 @@ enum InfoPlistParser {
         return String(describing: value)
     }
 
-    /// 把 plist 字典扁平化为 (key, value) 排序列表，嵌套字典以 "a.b.c" 形式展开。
-    static func flatten(_ dict: [String: Any], prefix: String = "") -> [(String, String)] {
-        var rows: [(String, String)] = []
-        let keys = dict.keys.sorted()
-        for key in keys {
-            let fullKey = prefix.isEmpty ? key : "\(prefix).\(key)"
-            let value = dict[key]
-            if let nested = value as? [String: Any] {
-                rows.append(contentsOf: flatten(nested, prefix: fullKey))
-            } else if let arr = value as? [Any] {
-                if arr.contains(where: { $0 is [String: Any] }) {
-                    for (i, el) in arr.enumerated() {
-                        if let d = el as? [String: Any] {
-                            rows.append(contentsOf: flatten(d, prefix: "\(fullKey)[\(i)]"))
-                        } else {
-                            rows.append(("\(fullKey)[\(i)]", describe(el)))
-                        }
-                    }
-                } else {
-                    rows.append((fullKey, describe(arr)))
+    /// 展示层沿用属性列表键名，发生歧义时才展示完整、无碰撞的路径。
+    static func flatten(_ dict: [String: Any]) -> [(String, String)] {
+        let entries = comparisonValues(dict).map { path, value in
+            let label = path.reduce(into: "") { label, part in
+                switch part {
+                case .key(let key): label += label.isEmpty ? key : ".\(key)"
+                case .index(let index): label += "[\(index)]"
                 }
-            } else {
-                rows.append((fullKey, describe(value ?? "")))
             }
+            return (path: path, label: label, value: value)
         }
-        return rows
+        let hasAmbiguousLabels = Set(entries.map(\.label)).count != entries.count
+        return entries.map { entry in
+            let label = hasAmbiguousLabels ? comparisonLabel(entry.path) : entry.label
+            let text = entry.value is [String: Any] || (entry.value as? [Any])?.isEmpty == true
+                ? comparisonDisplay(entry.value) : describe(entry.value)
+            return (label, text)
+        }.sorted { $0.0 < $1.0 }
     }
 
     enum PathComponent: Hashable {
