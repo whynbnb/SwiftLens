@@ -11,6 +11,7 @@ struct BundleTreeSection: View {
     let onHide: () -> Void
 
     @State private var expanded: Set<String>
+    @State private var showsTreemap = false
 
     init(tree: BundleTree, bundleURL: URL, appIcon: NSImage?,
          onHide: @escaping () -> Void) {
@@ -23,8 +24,14 @@ struct BundleTreeSection: View {
 
     var body: some View {
         SectionView(L10n.t(.bundleTree), subtitle: subtitle,
-                    leading: hideButton, trailing: headerActions) {
+                    leading: leadingActions, trailing: headerActions) {
             VStack(alignment: .leading, spacing: 0) {
+                if showsTreemap {
+                    BundleTreemapView(tree: tree, bundleURL: bundleURL)
+                        .padding(.bottom, 8)
+                    Divider()
+                        .padding(.bottom, 6)
+                }
                 BundleNodeRow(node: tree.root,
                               depth: 0,
                               expanded: $expanded,
@@ -52,16 +59,32 @@ struct BundleTreeSection: View {
         return "\(tree.totalFiles) \(L10n.t(.treeFileUnit)) · \(size)"
     }
 
-    /// 紧贴标题的隐藏按钮，避免与右侧展开/折叠误触
-    private var hideButton: AnyView {
+    /// 紧贴标题的轻量操作：按需渲染体积面积图 / 隐藏文件树。
+    private var leadingActions: AnyView {
         AnyView(
-            Button(action: onHide) {
-                Image(systemName: "eye.slash")
+            HStack(spacing: 7) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.15)) {
+                        showsTreemap.toggle()
+                    }
+                } label: {
+                    Image(systemName: showsTreemap ? "square.grid.3x3.fill" : "square.grid.3x3")
+                }
+                .buttonStyle(.plain)
+                .font(.caption)
+                .foregroundStyle(showsTreemap ? Color.accentColor : Color.secondary)
+                .help(L10n.t(showsTreemap ? .treemapHide : .treemapShow))
+                .accessibilityLabel(L10n.t(showsTreemap ? .treemapHide : .treemapShow))
+
+                Button(action: onHide) {
+                    Image(systemName: "eye.slash")
+                }
+                .buttonStyle(.plain)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .help(L10n.t(.hideFileTree))
+                .accessibilityLabel(L10n.t(.hideFileTree))
             }
-            .buttonStyle(.plain)
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .help(L10n.t(.hideFileTree))
         )
     }
 

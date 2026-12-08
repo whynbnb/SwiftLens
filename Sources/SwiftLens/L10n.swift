@@ -103,6 +103,11 @@ enum L10n {
         case treeExpandAll
         case treeCollapseAll
         case treeFileUnit
+        case treemapTitle
+        case treemapShow
+        case treemapHide
+        case treemapHint
+        case treemapNoData
         case showFileTree
         case twoColumnReport
         case showFileTreeHint
@@ -642,6 +647,9 @@ enum L10n {
         .treeCopyPath: "复制相对路径",
         .treeExpandCommon: "展开常用", .treeExpandAll: "展开所有",
         .treeCollapseAll: "全部折叠", .treeFileUnit: "个文件",
+        .treemapTitle: "体积面积图", .treemapShow: "显示体积面积图", .treemapHide: "隐藏体积面积图",
+        .treemapHint: "面积与体积成正比。悬停查看路径，点击在 Finder 中显示。",
+        .treemapNoData: "没有可用于绘制面积图的体积数据。",
         .showFileTree: "显示文件树", .hideFileTree: "隐藏文件树",
         .twoColumnReport: "两列视图",
         .showFileTreeHint: "关闭后主面板不再展示文件树，可随时在「更多」菜单或此处重新开启。",
@@ -982,6 +990,9 @@ enum L10n {
         .treeCopyPath: "Copy relative path",
         .treeExpandCommon: "Expand common", .treeExpandAll: "Expand all",
         .treeCollapseAll: "Collapse all", .treeFileUnit: "files",
+        .treemapTitle: "Size Treemap", .treemapShow: "Show size treemap", .treemapHide: "Hide size treemap",
+        .treemapHint: "Area is proportional to size. Hover to inspect; click to reveal in Finder.",
+        .treemapNoData: "No size data is available to draw the treemap.",
         .showFileTree: "Show file tree", .hideFileTree: "Hide file tree",
         .twoColumnReport: "Two-column view",
         .showFileTreeHint: "When off, the file tree is hidden from the main panel; re-enable it here or from the More menu.",
