@@ -9,6 +9,7 @@ struct BundleTreemapView: View {
     let tree: BundleTree
     let bundleURL: URL
     @Binding var highlightedPath: String?
+    var showsHeader = true
 
     @State private var chartWidth: CGFloat = 0
     @State private var chartHoverPath: String?
@@ -21,21 +22,20 @@ struct BundleTreemapView: View {
                                   in: CGSize(width: chartWidth, height: chartHeight))
             : []
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Image(systemName: "square.grid.3x3.fill")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                Text(L10n.t(.treemapTitle))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Image(systemName: "info.circle")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .help(L10n.t(.treemapColorHint))
-                Spacer()
-                Text(ByteSize.string(tree.root.size))
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+            if showsHeader {
+                HStack(spacing: 6) {
+                    Image(systemName: "square.grid.3x3.fill")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Text(L10n.t(.treemapTitle))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Image(systemName: "info.circle")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .help(L10n.t(.treemapColorHint))
+                        .accessibilityLabel(L10n.t(.treemapColorHint))
+                }
             }
 
             if tree.root.size == 0 {

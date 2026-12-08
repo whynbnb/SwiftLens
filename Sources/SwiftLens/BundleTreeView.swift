@@ -3,7 +3,32 @@ import AppKit
 
 // MARK: - 文件树
 
-/// 「文件树」分区：按体积排序的 bundle 目录树，标注 macOS 经典结构。
+/// 文件树分区的三种显示方式。
+enum BundleTreeDisplayMode: String, CaseIterable, Identifiable {
+    case treemap
+    case tree
+    case both
+
+    var id: String { rawValue }
+
+    var title: L10n.Key {
+        switch self {
+        case .treemap: return .treeModeTreemap
+        case .tree:    return .treeModeTree
+        case .both:    return .treeModeBoth
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .treemap: return "square.grid.3x3"
+        case .tree:    return "list.bullet.indent"
+        case .both:    return "rectangle.split.2x1"
+        }
+    }
+}
+
+/// 「文件树 / 面积图」分区：可切换目录树、体积面积图或两者同时显示。
 struct BundleTreeSection: View {
     let tree: BundleTree
     let bundleURL: URL
@@ -11,8 +36,8 @@ struct BundleTreeSection: View {
     let onHide: () -> Void
 
     @State private var expanded: Set<String>
-    @State private var showsTreemap = false
-    /// 当前悬停的文件树路径 / 面积图路径，两边共用，用来高亮祖先链。
+    @AppStorage("swiftlens.bundleTreeMode") private var modeRaw = BundleTreeDisplayMode.tree.rawValue
+    /// 当前悬停的文件树路径 / 面积图路径，两边共用，用来高亮对应项。
     @State private var highlightedPath: String?
 
     init(tree: BundleTree, bundleURL: URL, appIcon: NSImage?,
@@ -25,24 +50,30 @@ struct BundleTreeSection: View {
     }
 
     var body: some View {
-        SectionView(L10n.t(.bundleTree), subtitle: subtitle,
-                    leading: leadingActions, trailing: headerActions) {
+        SectionView(sectionTitle, subtitle: subtitle,
+                    leading: leadingActions,
+                    trailing: mode == .treemap ? nil : headerActions) {
             VStack(alignment: .leading, spacing: 0) {
                 if showsTreemap {
                     BundleTreemapView(tree: tree, bundleURL: bundleURL,
-                                      highlightedPath: $highlightedPath)
-                        .padding(.bottom, 8)
-                    Divider()
-                        .padding(.bottom, 6)
+                                      highlightedPath: $highlightedPath,
+                                      showsHeader: mode == .both)
+                        .padding(.bottom, mode == .both ? 8 : 0)
+                    if mode == .both {
+                        Divider()
+                            .padding(.bottom, 6)
+                    }
                 }
-                BundleNodeRow(node: tree.root,
-                              depth: 0,
-                              expanded: $expanded,
-                              totalSize: tree.root.size,
-                              bundleURL: bundleURL,
-                              appIcon: appIcon,
-                              highlightedPath: highlightedPath,
-                              onHoverPath: setHoveredPath)
+                if showsTree {
+                    BundleNodeRow(node: tree.root,
+                                  depth: 0,
+                                  expanded: $expanded,
+                                  totalSize: tree.root.size,
+                                  bundleURL: bundleURL,
+                                  appIcon: appIcon,
+                                  highlightedPath: highlightedPath,
+                                  onHoverPath: setHoveredPath)
+                }
             }
             .padding(.vertical, 2)
 
@@ -59,6 +90,21 @@ struct BundleTreeSection: View {
         }
     }
 
+    private var mode: BundleTreeDisplayMode {
+        BundleTreeDisplayMode(rawValue: modeRaw) ?? .tree
+    }
+
+    private var showsTreemap: Bool { mode != .tree }
+    private var showsTree: Bool { mode != .treemap }
+
+    private var sectionTitle: String {
+        switch mode {
+        case .treemap: return L10n.t(.treemapTitle)
+        case .tree:    return L10n.t(.bundleTree)
+        case .both:    return L10n.t(.treeModeBoth)
+        }
+    }
+
     private var subtitle: String {
         let size = ByteSize.string(tree.root.size)
         return "\(tree.totalFiles) \(L10n.t(.treeFileUnit)) · \(size)"
@@ -68,22 +114,44 @@ struct BundleTreeSection: View {
         if highlightedPath != path { highlightedPath = path }
     }
 
-    /// 紧贴标题的轻量操作：按需渲染体积面积图 / 隐藏文件树。
+    /// 紧贴标题的轻量操作：切换文件树 / 面积图显示方式，或隐藏整个分区。
     private var leadingActions: AnyView {
         AnyView(
             HStack(spacing: 7) {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.15)) {
-                        showsTreemap.toggle()
+                Menu {
+                    ForEach(BundleTreeDisplayMode.allCases) { item in
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.15)) {
+                                modeRaw = item.rawValue
+                            }
+                        } label: {
+                            Label(L10n.t(item.title),
+                                  systemImage: mode == item ? "checkmark" : item.symbol)
+                        }
                     }
                 } label: {
-                    Image(systemName: showsTreemap ? "square.grid.3x3.fill" : "square.grid.3x3")
+                    HStack(spacing: 2) {
+                        Image(systemName: mode.symbol)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 6, weight: .semibold))
+                    }
                 }
-                .buttonStyle(.plain)
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
                 .font(.caption)
-                .foregroundStyle(showsTreemap ? Color.accentColor : Color.secondary)
-                .help(L10n.t(showsTreemap ? .treemapHide : .treemapShow))
-                .accessibilityLabel(L10n.t(showsTreemap ? .treemapHide : .treemapShow))
+                .foregroundStyle(mode == .tree ? Color.secondary : Color.accentColor)
+                .help(L10n.t(.treeModeHint))
+                .accessibilityLabel(L10n.t(.treeModeHint))
+                .accessibilityValue(L10n.t(mode.title))
+
+                if mode == .treemap {
+                    Image(systemName: "info.circle")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                        .help(L10n.t(.treemapColorHint))
+                        .accessibilityLabel(L10n.t(.treemapColorHint))
+                }
 
                 Button(action: onHide) {
                     Image(systemName: "eye.slash")

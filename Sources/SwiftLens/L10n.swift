@@ -104,8 +104,10 @@ enum L10n {
         case treeCollapseAll
         case treeFileUnit
         case treemapTitle
-        case treemapShow
-        case treemapHide
+        case treeModeTreemap
+        case treeModeTree
+        case treeModeBoth
+        case treeModeHint
         case treemapHint
         case treemapColorHint
         case treemapNoData
@@ -643,12 +645,14 @@ enum L10n {
         // 文件树 / 经典结构
         .bundleTree: "文件树",
         .treeOmitted: "其余未展开项",
-        .treeTruncated: "文件数量过多，树中只列出部分条目；体积统计仍为完整值。",
+        .treeTruncated: "文件数量过多，仅列出部分条目；体积统计仍为完整值。",
         .bundleScanIncomplete: "有文件或目录无法读取，体积、文件数及差异结果可能不完整。",
         .treeCopyPath: "复制相对路径",
         .treeExpandCommon: "展开常用", .treeExpandAll: "展开所有",
         .treeCollapseAll: "全部折叠", .treeFileUnit: "个文件",
-        .treemapTitle: "体积面积图", .treemapShow: "显示体积面积图", .treemapHide: "隐藏体积面积图",
+        .treemapTitle: "体积面积图",
+        .treeModeTreemap: "仅面积图", .treeModeTree: "仅文件树", .treeModeBoth: "面积图 + 文件树",
+        .treeModeHint: "选择文件树与面积图的显示方式",
         .treemapHint: "面积与体积成正比。悬停查看路径，点击在 Finder 中显示。",
         .treemapColorHint: "颜色按结构类型固定：macOS / 可执行文件为蓝色，Resources 为橙色，PlugIns / XPC / Helpers 为绿色，Frameworks 为紫色，签名相关为青色；其他分支按路径取色并避免同层重复。子项沿用父分支色相并逐级变浅。",
         .treemapNoData: "没有可用于绘制面积图的体积数据。",
@@ -987,12 +991,14 @@ enum L10n {
         // 文件树 / 经典结构
         .bundleTree: "File Tree",
         .treeOmitted: "More items not expanded",
-        .treeTruncated: "Very large bundle: only part of the tree is listed; sizes are still complete.",
+        .treeTruncated: "Very large bundle: only some items are listed; sizes are still complete.",
         .bundleScanIncomplete: "Some files or directories could not be read. Sizes, file counts, and differences may be incomplete.",
         .treeCopyPath: "Copy relative path",
         .treeExpandCommon: "Expand common", .treeExpandAll: "Expand all",
         .treeCollapseAll: "Collapse all", .treeFileUnit: "files",
-        .treemapTitle: "Size Treemap", .treemapShow: "Show size treemap", .treemapHide: "Hide size treemap",
+        .treemapTitle: "Size Treemap",
+        .treeModeTreemap: "Treemap only", .treeModeTree: "File tree only", .treeModeBoth: "Treemap + file tree",
+        .treeModeHint: "Choose how to show the file tree and treemap",
         .treemapHint: "Area is proportional to size. Hover to inspect; click to reveal in Finder.",
         .treemapColorHint: "Colors follow structure: macOS/executables are blue, Resources orange, PlugIns/XPC/Helpers green, Frameworks purple, signature files teal. Other branches get a stable color from their path without repeating at the same level; children inherit the branch hue and get lighter with depth.",
         .treemapNoData: "No size data is available to draw the treemap.",
