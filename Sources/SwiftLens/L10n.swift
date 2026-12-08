@@ -107,6 +107,7 @@ enum L10n {
         case treemapShow
         case treemapHide
         case treemapHint
+        case treemapColorHint
         case treemapNoData
         case showFileTree
         case twoColumnReport
@@ -649,6 +650,7 @@ enum L10n {
         .treeCollapseAll: "全部折叠", .treeFileUnit: "个文件",
         .treemapTitle: "体积面积图", .treemapShow: "显示体积面积图", .treemapHide: "隐藏体积面积图",
         .treemapHint: "面积与体积成正比。悬停查看路径，点击在 Finder 中显示。",
+        .treemapColorHint: "颜色按结构类型固定：macOS / 可执行文件为蓝色，Resources 为橙色，PlugIns / XPC / Helpers 为绿色，Frameworks 为紫色，签名相关为青色；其他分支按路径取色并避免同层重复。子项沿用父分支色相并逐级变浅。",
         .treemapNoData: "没有可用于绘制面积图的体积数据。",
         .showFileTree: "显示文件树", .hideFileTree: "隐藏文件树",
         .twoColumnReport: "两列视图",
@@ -992,6 +994,7 @@ enum L10n {
         .treeCollapseAll: "Collapse all", .treeFileUnit: "files",
         .treemapTitle: "Size Treemap", .treemapShow: "Show size treemap", .treemapHide: "Hide size treemap",
         .treemapHint: "Area is proportional to size. Hover to inspect; click to reveal in Finder.",
+        .treemapColorHint: "Colors follow structure: macOS/executables are blue, Resources orange, PlugIns/XPC/Helpers green, Frameworks purple, signature files teal. Other branches get a stable color from their path without repeating at the same level; children inherit the branch hue and get lighter with depth.",
         .treemapNoData: "No size data is available to draw the treemap.",
         .showFileTree: "Show file tree", .hideFileTree: "Hide file tree",
         .twoColumnReport: "Two-column view",

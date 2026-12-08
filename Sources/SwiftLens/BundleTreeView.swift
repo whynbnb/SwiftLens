@@ -12,6 +12,8 @@ struct BundleTreeSection: View {
 
     @State private var expanded: Set<String>
     @State private var showsTreemap = false
+    /// 当前悬停的文件树路径 / 面积图路径，两边共用，用来高亮祖先链。
+    @State private var highlightedPath: String?
 
     init(tree: BundleTree, bundleURL: URL, appIcon: NSImage?,
          onHide: @escaping () -> Void) {
@@ -27,7 +29,8 @@ struct BundleTreeSection: View {
                     leading: leadingActions, trailing: headerActions) {
             VStack(alignment: .leading, spacing: 0) {
                 if showsTreemap {
-                    BundleTreemapView(tree: tree, bundleURL: bundleURL)
+                    BundleTreemapView(tree: tree, bundleURL: bundleURL,
+                                      highlightedPath: $highlightedPath)
                         .padding(.bottom, 8)
                     Divider()
                         .padding(.bottom, 6)
@@ -37,7 +40,9 @@ struct BundleTreeSection: View {
                               expanded: $expanded,
                               totalSize: tree.root.size,
                               bundleURL: bundleURL,
-                              appIcon: appIcon)
+                              appIcon: appIcon,
+                              highlightedPath: highlightedPath,
+                              onHoverPath: setHoveredPath)
             }
             .padding(.vertical, 2)
 
@@ -57,6 +62,10 @@ struct BundleTreeSection: View {
     private var subtitle: String {
         let size = ByteSize.string(tree.root.size)
         return "\(tree.totalFiles) \(L10n.t(.treeFileUnit)) · \(size)"
+    }
+
+    private func setHoveredPath(_ path: String?) {
+        if highlightedPath != path { highlightedPath = path }
     }
 
     /// 紧贴标题的轻量操作：按需渲染体积面积图 / 隐藏文件树。
@@ -156,15 +165,27 @@ private struct BundleNodeRow: View {
     let totalSize: UInt64
     let bundleURL: URL
     let appIcon: NSImage?
-
-    @State private var hovered = false
+    let highlightedPath: String?
+    let onHoverPath: (String?) -> Void
 
     private var isExpanded: Bool { expanded.contains(node.id) }
     private var canExpand: Bool { node.isDirectory && !node.children.isEmpty }
     private var isRoot: Bool { node.path.isEmpty }
+    private var isDirectlyHighlighted: Bool { highlightedPath == node.path }
+    private var isOnHighlightChain: Bool {
+        guard let highlightedPath else { return false }
+        if node.path.isEmpty { return true }
+        return highlightedPath == node.path || highlightedPath.hasPrefix(node.path + "/")
+    }
     private var percentText: String? {
         guard node.isDirectory, totalSize > 0, node.size > 0 else { return nil }
         return String(format: "%.1f%%", Double(node.size) / Double(totalSize) * 100)
+    }
+
+    private var highlightFill: Color {
+        if isDirectlyHighlighted { return Color.accentColor.opacity(0.18) }
+        if isOnHighlightChain { return Color.accentColor.opacity(0.06) }
+        return .clear
     }
 
     var body: some View {
@@ -174,13 +195,17 @@ private struct BundleNodeRow: View {
                 .padding(.horizontal, 5)
                 .background(
                     RoundedRectangle(cornerRadius: 5)
-                        .fill(hovered && canExpand
-                              ? Color.secondary.opacity(0.09)
-                              : Color.clear)
+                        .fill(highlightFill)
                 )
                 .padding(.leading, CGFloat(depth) * 16)
                 .contentShape(Rectangle())
-                .onHover { hovered = $0 }
+                .onHover { inside in
+                    if inside {
+                        onHoverPath(node.path)
+                    } else if highlightedPath == node.path {
+                        onHoverPath(nil)
+                    }
+                }
                 .onTapGesture {
                     guard canExpand else { return }
                     withAnimation(.easeInOut(duration: 0.12)) { toggle() }
@@ -192,7 +217,9 @@ private struct BundleNodeRow: View {
                                   expanded: $expanded,
                                   totalSize: totalSize,
                                   bundleURL: bundleURL,
-                                  appIcon: appIcon)
+                                  appIcon: appIcon,
+                                  highlightedPath: highlightedPath,
+                                  onHoverPath: onHoverPath)
                 }
             }
         }

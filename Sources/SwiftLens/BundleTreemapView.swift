@@ -8,10 +8,18 @@ import AppKit
 struct BundleTreemapView: View {
     let tree: BundleTree
     let bundleURL: URL
+    @Binding var highlightedPath: String?
 
-    @State private var hovered: TreemapTile?
+    @State private var chartWidth: CGFloat = 0
+    @State private var chartHoverPath: String?
+
+    private let chartHeight: CGFloat = 300
 
     var body: some View {
+        let tiles = chartWidth > 1
+            ? TreemapLayout.tiles(root: tree.root,
+                                  in: CGSize(width: chartWidth, height: chartHeight))
+            : []
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: "square.grid.3x3.fill")
@@ -20,6 +28,10 @@ struct BundleTreemapView: View {
                 Text(L10n.t(.treemapTitle))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                Image(systemName: "info.circle")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .help(L10n.t(.treemapColorHint))
                 Spacer()
                 Text(ByteSize.string(tree.root.size))
                     .font(.caption.monospacedDigit())
@@ -30,66 +42,66 @@ struct BundleTreemapView: View {
                 PlaceholderRow(text: L10n.t(.treemapNoData))
                     .frame(maxWidth: .infinity, minHeight: 120, alignment: .center)
             } else {
-                GeometryReader { proxy in
-                    let tiles = TreemapLayout.tiles(root: tree.root, in: proxy.size)
-                    Canvas { context, _ in
-                        TreemapRenderer.draw(tiles: tiles, hoveredID: hovered?.id, context: &context)
-                    }
-                    .background(Color(nsColor: .textBackgroundColor).opacity(0.35))
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 6)
-                            .stroke(.quaternary, lineWidth: 1)
-                    )
-                    .contentShape(Rectangle())
-                    .onContinuousHover(coordinateSpace: .local) { phase in
-                        switch phase {
-                        case .active(let point):
-                            let tile = tiles.last { $0.rect.contains(point) }
-                            if tile?.id != hovered?.id { hovered = tile }
-                        case .ended:
-                            if hovered != nil { hovered = nil }
-                        }
-                    }
-                    .onTapGesture {
-                        guard let hovered else { return }
-                        reveal(hovered)
-                    }
-                    .accessibilityElement()
-                    .accessibilityLabel(L10n.t(.treemapTitle))
-                    .accessibilityValue("\(L10n.t(.totalSize)): \(ByteSize.string(tree.root.size))")
+                Canvas { context, _ in
+                    TreemapRenderer.draw(tiles: tiles,
+                                         highlightedPath: highlightedPath,
+                                         context: &context)
                 }
-                .frame(height: 300)
+                .background(Color(nsColor: .textBackgroundColor).opacity(0.35))
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .stroke(.quaternary, lineWidth: 1)
+                )
+                .contentShape(Rectangle())
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    proxy.size.width
+                } action: { width in
+                    if chartWidth != width { chartWidth = width }
+                }
+                .onContinuousHover(coordinateSpace: .local) { phase in
+                    switch phase {
+                    case .active(let point):
+                        let path = tiles.last { $0.rect.contains(point) }?.path
+                        chartHoverPath = path
+                        if highlightedPath != path { highlightedPath = path }
+                    case .ended:
+                        // 只清除面积图自己设置的悬停；避免覆盖刚进入文件树的路径。
+                        if highlightedPath == chartHoverPath { highlightedPath = nil }
+                        chartHoverPath = nil
+                    }
+                }
+                .onTapGesture {
+                    guard let tile = displayTile(in: tiles) else { return }
+                    reveal(tile)
+                }
+                .accessibilityElement()
+                .accessibilityLabel(L10n.t(.treemapTitle))
+                .accessibilityValue("\(L10n.t(.totalSize)): \(ByteSize.string(tree.root.size))")
+                .frame(height: chartHeight)
             }
 
-            footer
+            footer(tiles: tiles)
         }
         .padding(8)
         .background(RoundedRectangle(cornerRadius: 8).fill(.quaternary.opacity(0.25)))
     }
 
     @ViewBuilder
-    private var footer: some View {
-        if let hovered {
+    private func footer(tiles: [TreemapTile]) -> some View {
+        if let tile = displayTile(in: tiles) {
             HStack(spacing: 5) {
-                Image(systemName: hovered.isDirectory ? "folder" : "doc")
+                Image(systemName: tile.isDirectory ? "folder" : "doc")
                     .font(.caption2)
-                Text(hovered.path.isEmpty ? tree.root.name : hovered.path)
+                Text(displayPath(for: tile))
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .help(hovered.path.isEmpty ? tree.root.name : hovered.path)
+                    .help(displayPath(for: tile))
                 Spacer(minLength: 8)
-                Text(percentage(hovered))
+                Text(percentage(tile))
                     .monospacedDigit()
-                Text(ByteSize.string(hovered.size))
+                Text(ByteSize.string(tile.size))
                     .monospacedDigit()
-                Button {
-                    reveal(hovered)
-                } label: {
-                    Image(systemName: "folder")
-                }
-                .buttonStyle(.plain)
-                .help(L10n.t(.revealInFinder))
             }
             .font(.caption2)
             .foregroundStyle(.secondary)
@@ -107,14 +119,38 @@ struct BundleTreemapView: View {
         }
     }
 
+    /// 悬停的可能是文件树里的深层文件，面积图中只显示到可见祖先。
+    private func displayTile(in tiles: [TreemapTile]) -> TreemapTile? {
+        guard let highlightedPath else { return nil }
+        var candidate = highlightedPath
+        while true {
+            if let tile = tiles.last(where: { $0.path == candidate }) { return tile }
+            if candidate.isEmpty { return nil }
+            let parent = (candidate as NSString).deletingLastPathComponent
+            if parent == candidate { return nil }
+            candidate = parent
+        }
+    }
+
     private func percentage(_ tile: TreemapTile) -> String {
         let total = tree.root.size
         guard total > 0 else { return "—" }
         return String(format: "%.1f%%", Double(tile.size) / Double(total) * 100)
     }
 
+    /// 折叠提示节点没有真实路径，展示 / 定位时回退到它所在的目录。
+    private func resolvedPath(for tile: TreemapTile) -> String {
+        tile.isOmitted ? (tile.path as NSString).deletingLastPathComponent : tile.path
+    }
+
+    private func displayPath(for tile: TreemapTile) -> String {
+        let path = resolvedPath(for: tile)
+        return path.isEmpty ? tree.root.name : path
+    }
+
     private func reveal(_ tile: TreemapTile) {
-        let url = tile.path.isEmpty ? bundleURL : bundleURL.appendingPathComponent(tile.path)
+        let path = resolvedPath(for: tile)
+        let url = path.isEmpty ? bundleURL : bundleURL.appendingPathComponent(path)
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }
 }
@@ -129,6 +165,7 @@ struct TreemapTile: Identifiable {
     let rect: CGRect
     let depth: Int
     let isDirectory: Bool
+    let isOmitted: Bool
     let colorIndex: Int
     /// 目录标题带的高度；0 表示该目录没有保留标题空间。
     let headerHeight: CGFloat
@@ -164,6 +201,7 @@ enum TreemapLayout {
                 rect: rect,
                 depth: depth,
                 isDirectory: node.isDirectory,
+                isOmitted: node.isOmitted,
                 colorIndex: colorIndex,
                 headerHeight: headerHeight
             ))
@@ -190,13 +228,29 @@ enum TreemapLayout {
                 for: sorted.map { CGFloat($0.size) },
                 in: content
             )
+            var usedColors = Set<Int>()
+            for child in sorted {
+                if let fixed = TreemapStyle.paletteIndex(for: child.role) {
+                    usedColors.insert(fixed)
+                }
+            }
             for (index, child) in sorted.enumerated() {
                 guard index < rects.count else { break }
                 let childRect = rects[index].insetBy(dx: 0.5, dy: 0.5)
                 guard childRect.width > 0.9, childRect.height > 0.9 else { continue }
-                let childColor = depth <= 1
-                    ? Int(stableHash(child.path) % UInt64(TreemapStyle.palette.count))
-                    : colorIndex
+                let childColor: Int
+                if let fixed = TreemapStyle.paletteIndex(for: child.role) {
+                    childColor = fixed
+                } else if depth <= 1 {
+                    var candidate = Int(stableHash(child.path) % UInt64(TreemapStyle.palette.count))
+                    while usedColors.contains(candidate) {
+                        candidate = (candidate + 1) % TreemapStyle.palette.count
+                    }
+                    usedColors.insert(candidate)
+                    childColor = candidate
+                } else {
+                    childColor = colorIndex
+                }
                 visit(child, rect: childRect, depth: depth + 1, colorIndex: childColor)
             }
         }
@@ -305,19 +359,44 @@ enum SquarifiedTreemap {
 // MARK: - 绘制
 
 enum TreemapStyle {
-    /// 低饱和度的固定色板。同一内容分支始终使用同一色相，嵌套层逐级变浅。
+    /// 低饱和度的固定色板。已知结构类型有固定色相，其余顶层分支按路径取色并避免同层重复；
+    /// 嵌套层沿用父分支色相，并逐级变浅。
     static let palette: [(hue: Double, saturation: Double, brightness: Double)] = [
-        (0.58, 0.46, 0.72),
-        (0.00, 0.42, 0.78),
-        (0.33, 0.44, 0.62),
-        (0.09, 0.55, 0.80),
-        (0.77, 0.38, 0.74),
-        (0.49, 0.42, 0.66),
-        (0.13, 0.45, 0.78),
-        (0.87, 0.35, 0.78),
-        (0.63, 0.34, 0.70),
-        (0.22, 0.38, 0.68)
+        (0.58, 0.46, 0.74),   // 0 macOS / 可执行文件：蓝
+        (0.08, 0.58, 0.84),   // 1 Resources：橙
+        (0.34, 0.44, 0.66),   // 2 PlugIns / XPC / Helpers：绿
+        (0.77, 0.40, 0.76),   // 3 Frameworks：紫
+        (0.49, 0.40, 0.68),   // 4 _CodeSignature：青
+        (0.90, 0.36, 0.80),   // 5 Wrapper：粉
+        (0.12, 0.48, 0.82),   // 6 Library：金
+        (0.63, 0.36, 0.72),   // 7 Contents / 其他：靛
+        (0.00, 0.42, 0.76),   // 8 红
+        (0.22, 0.38, 0.70)    // 9 橄榄
     ]
+
+    /// 经典结构对应的固定色相。
+    static func paletteIndex(for role: BundleRole?) -> Int? {
+        switch role {
+        case .macos, .executable:
+            return 0
+        case .resources:
+            return 1
+        case .plugins, .xpcServices, .helpers:
+            return 2
+        case .frameworks, .sharedFrameworks:
+            return 3
+        case .codeSignature, .codeResources:
+            return 4
+        case .wrapper:
+            return 5
+        case .library:
+            return 6
+        case .contents:
+            return 7
+        default:
+            return nil
+        }
+    }
 
     static func fill(colorIndex: Int, depth: Int) -> Color {
         let base = palette[colorIndex % palette.count]
@@ -332,13 +411,12 @@ enum TreemapStyle {
 }
 
 enum TreemapRenderer {
-    static func draw(tiles: [TreemapTile], hoveredID: String?, context: inout GraphicsContext) {
+    static func draw(tiles: [TreemapTile], highlightedPath: String?, context: inout GraphicsContext) {
         for tile in tiles {
             let rect = tile.rect
             guard rect.width > 0.5, rect.height > 0.5 else { continue }
 
-            let radius = min(1.5, min(rect.width, rect.height) / 4)
-            let path = Path(roundedRect: rect, cornerRadius: radius)
+            let path = Path(rect)
             context.fill(path, with: .color(TreemapStyle.fill(colorIndex: tile.colorIndex, depth: tile.depth)))
             context.stroke(
                 path,
@@ -354,11 +432,37 @@ enum TreemapRenderer {
             drawLabel(tile, in: &context)
         }
 
-        if let hoveredID, let tile = tiles.last(where: { $0.id == hoveredID }) {
-            let path = Path(roundedRect: tile.rect, cornerRadius: 2)
-            context.fill(path, with: .color(.white.opacity(0.08)))
-            context.stroke(path, with: .color(.accentColor), lineWidth: 1.5)
+        guard let highlightedPath else { return }
+        let chain = highlightChain(for: highlightedPath)
+        let directID = highlightedPath.isEmpty ? "." : highlightedPath
+        for tile in tiles where chain.contains(tile.id) {
+            let isDirect = tile.id == directID
+            let inset: CGFloat = isDirect ? 0.8 : 0.5
+            let path = Path(tile.rect.insetBy(dx: inset, dy: inset))
+            // 白色描边作为底衬，让强调色在蓝色等相近色块上也能看清。
+            if min(tile.rect.width, tile.rect.height) > 10 {
+                context.stroke(path, with: .color(.white.opacity(0.9)),
+                               lineWidth: isDirect ? 2.8 : 2.2)
+            }
+            if isDirect {
+                context.fill(Path(tile.rect), with: .color(.white.opacity(0.10)))
+                context.stroke(path, with: .color(.accentColor), lineWidth: 1.6)
+            } else {
+                context.stroke(path, with: .color(.accentColor.opacity(0.75)), lineWidth: 1)
+            }
         }
+    }
+
+    /// 包含根节点在内的祖先链；用于同时高亮当前项与它所在的各层容器。
+    private static func highlightChain(for path: String) -> Set<String> {
+        var ids: Set<String> = ["."]
+        guard !path.isEmpty else { return ids }
+        var prefix = ""
+        for component in path.split(separator: "/") {
+            prefix = prefix.isEmpty ? String(component) : prefix + "/" + component
+            ids.insert(prefix)
+        }
+        return ids
     }
 
     private static func drawLabel(_ tile: TreemapTile, in context: inout GraphicsContext) {
