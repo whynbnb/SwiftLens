@@ -59,7 +59,7 @@
 - **文件信息** —— 递归 bundle 体积、修改 / 创建时间、八进制权限、App Store 收据，以及按 `Contents` 一级目录统计的 **体积构成** 与占比。
 - **Info.plist 健康检查** —— 实际 plist 路径、XML / Binary 格式、缺失必需键、主可执行文件与 `_CodeSignature` 资源检查，并展示 `LSMinimumSystemVersionByArchitecture`。
 - **版本对比窗口** —— `⌘⇧D` 或「更多 ▸ 版本对比…」打开独立窗口，选择或拖入两个 `.app`。综合 Bundle ID、签名身份、名称和内嵌结构判断，证据不足时可手动继续。支持精确字节数、保留类型的 plist 与 entitlements、按架构的依赖、隐私声明、启动项，以及按相对路径的文件对比；SHA-256 可识别同大小的文件内容变化。
-- **文件树** —— 可展开的 bundle 文件树，目录体积递归汇总，经典目录优先排序，标准路径带角色徽章和 ⓘ 悬浮说明。可在 `更多 ▸ 显示文件树` 或设置中隐藏，并记住选择。超大 bundle 的可见树最多 4,000 个节点，体积统计仍为完整值。标题旁的面积图按钮可按需渲染按体积成比例的嵌套矩形；悬停面积图或文件树行会高亮对应项及其祖先链，点击矩形在 Finder 中显示。
+- **文件树** —— 可展开的 bundle 文件树，目录体积递归汇总，经典目录优先排序，标准路径带角色徽章和 ⓘ 悬浮说明。可在 `更多 ▸ 显示文件树` 或设置中隐藏，并记住选择。超大 bundle 的可见树最多 4,000 个节点，体积统计仍为完整值。标题旁的面积图按钮可按需渲染按体积成比例的嵌套矩形，最多展开四层以保持可读性；悬停面积图或文件树行会高亮另一侧的对应项，点击矩形在 Finder 中显示。
 - **经典结构帮助标签页** —— `帮助 ▸ 经典结构` 按「容器与代码 / 签名与元数据 / 资源与隐私」三组解释每个标准条目：`Contents/Info.plist`、`MacOS/<CFBundleExecutable>`、`Resources`、`Frameworks`、`SharedFrameworks`、`PlugIns`、`XPCServices`、`Library`、`_CodeSignature/CodeResources`、`PkgInfo`、`embedded.provisionprofile`、`PrivacyInfo.xcprivacy`、`*.lproj`、`Assets.car`、`*.icns`、`_MASReceipt/receipt` 以及 iOS 的 `Wrapper/` 布局。
 - **原始 `Info.plist`**（扁平化全键值）与 **合成的 `codesign -dvvv` 输出**，便于调试。plist 中 `Bool` 值正确显示为 `YES` / `NO`，而不再是 `1` / `0`。
 - **搜索与导出** —— `⌘F` 搜索检查元数据和全包路径，包括被文件树折叠的条目；结果可跳到对应分区或在 Finder 中显示。支持复制检查报告 JSON（CLI 亦可 `--json`）与 Entitlements XML。

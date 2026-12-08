@@ -48,9 +48,9 @@ struct BundleTreemapView: View {
                                          context: &context)
                 }
                 .background(Color(nsColor: .textBackgroundColor).opacity(0.35))
-                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .stroke(.quaternary, lineWidth: 1)
                 )
                 .contentShape(Rectangle())
@@ -119,17 +119,10 @@ struct BundleTreemapView: View {
         }
     }
 
-    /// 悬停的可能是文件树里的深层文件，面积图中只显示到可见祖先。
+    /// 只对应被悬停的这一项；未渲染到面积图中的条目保持无高亮。
     private func displayTile(in tiles: [TreemapTile]) -> TreemapTile? {
         guard let highlightedPath else { return nil }
-        var candidate = highlightedPath
-        while true {
-            if let tile = tiles.last(where: { $0.path == candidate }) { return tile }
-            if candidate.isEmpty { return nil }
-            let parent = (candidate as NSString).deletingLastPathComponent
-            if parent == candidate { return nil }
-            candidate = parent
-        }
+        return tiles.last { $0.path == highlightedPath }
     }
 
     private func percentage(_ tile: TreemapTile) -> String {
@@ -169,11 +162,16 @@ struct TreemapTile: Identifiable {
     let colorIndex: Int
     /// 目录标题带的高度；0 表示该目录没有保留标题空间。
     let headerHeight: CGFloat
+    /// 到达深度上限的 Contents / Wrapper 只是结构容器，不显示文字。
+    let suppressesLabel: Bool
 
     var id: String { path.isEmpty ? "." : path }
 }
 
 enum TreemapLayout {
+    /// 最多显示到这一层，避免深层目录被切成大量难以辨认的小块。
+    private static let maximumDepth = 4
+
     /// 递归铺满整个区域。极小的矩形会被剪枝，避免深层无效绘制。
     static func tiles(root: BundleNode, in size: CGSize) -> [TreemapTile] {
         guard size.width >= 4, size.height >= 4, root.size > 0 else { return [] }
@@ -184,10 +182,14 @@ enum TreemapLayout {
             guard rect.width > 0.5, rect.height > 0.5 else { return }
             let children = node.isDirectory ? node.children.filter { $0.size > 0 } : []
 
+            let isStructuralContainer = node.role == .contents || node.role == .wrapper
+                || node.name == "Contents" || node.name == "Wrapper"
+            let suppressesLabel = depth >= maximumDepth && isStructuralContainer
+
             // 浅层目录保留一条标题带，避免名称被内部矩形完全盖住。
             let headerHeight: CGFloat
-            if node.isDirectory, !children.isEmpty,
-               depth >= 2, depth <= 4,
+            if node.isDirectory, !children.isEmpty, !suppressesLabel,
+               depth >= 2, depth <= maximumDepth,
                rect.width >= 66, rect.height >= 54 {
                 headerHeight = 13
             } else {
@@ -203,10 +205,11 @@ enum TreemapLayout {
                 isDirectory: node.isDirectory,
                 isOmitted: node.isOmitted,
                 colorIndex: colorIndex,
-                headerHeight: headerHeight
+                headerHeight: headerHeight,
+                suppressesLabel: suppressesLabel
             ))
 
-            guard node.isDirectory, !children.isEmpty else { return }
+            guard node.isDirectory, !children.isEmpty, depth < maximumDepth else { return }
 
             let sorted = children.sorted { left, right in
                 if left.size != right.size { return left.size > right.size }
@@ -416,7 +419,7 @@ enum TreemapRenderer {
             let rect = tile.rect
             guard rect.width > 0.5, rect.height > 0.5 else { continue }
 
-            let path = Path(rect)
+            let path = roundedPath(for: rect)
             context.fill(path, with: .color(TreemapStyle.fill(colorIndex: tile.colorIndex, depth: tile.depth)))
             context.stroke(
                 path,
@@ -433,39 +436,24 @@ enum TreemapRenderer {
         }
 
         guard let highlightedPath else { return }
-        let chain = highlightChain(for: highlightedPath)
         let directID = highlightedPath.isEmpty ? "." : highlightedPath
-        for tile in tiles where chain.contains(tile.id) {
-            let isDirect = tile.id == directID
-            let inset: CGFloat = isDirect ? 0.8 : 0.5
-            let path = Path(tile.rect.insetBy(dx: inset, dy: inset))
-            // 白色描边作为底衬，让强调色在蓝色等相近色块上也能看清。
-            if min(tile.rect.width, tile.rect.height) > 10 {
-                context.stroke(path, with: .color(.white.opacity(0.9)),
-                               lineWidth: isDirect ? 2.8 : 2.2)
-            }
-            if isDirect {
-                context.fill(Path(tile.rect), with: .color(.white.opacity(0.10)))
-                context.stroke(path, with: .color(.accentColor), lineWidth: 1.6)
-            } else {
-                context.stroke(path, with: .color(.accentColor.opacity(0.75)), lineWidth: 1)
-            }
+        guard let tile = tiles.last(where: { $0.id == directID }) else { return }
+        context.fill(roundedPath(for: tile.rect), with: .color(.white.opacity(0.10)))
+        let path = roundedPath(for: tile.rect.insetBy(dx: 1, dy: 1))
+        // 白色描边作为底衬，让强调色在蓝色等相近色块上也能看清。
+        if min(tile.rect.width, tile.rect.height) > 10 {
+            context.stroke(path, with: .color(.white.opacity(0.9)), lineWidth: 2.4)
         }
+        context.stroke(path, with: .color(.accentColor), lineWidth: 1.6)
     }
 
-    /// 包含根节点在内的祖先链；用于同时高亮当前项与它所在的各层容器。
-    private static func highlightChain(for path: String) -> Set<String> {
-        var ids: Set<String> = ["."]
-        guard !path.isEmpty else { return ids }
-        var prefix = ""
-        for component in path.split(separator: "/") {
-            prefix = prefix.isEmpty ? String(component) : prefix + "/" + component
-            ids.insert(prefix)
-        }
-        return ids
+    private static func roundedPath(for rect: CGRect) -> Path {
+        let radius = min(4, min(rect.width, rect.height) * 0.25)
+        return Path(roundedRect: rect, cornerRadius: radius)
     }
 
     private static func drawLabel(_ tile: TreemapTile, in context: inout GraphicsContext) {
+        guard !tile.suppressesLabel else { return }
         let rect = tile.rect
         guard rect.width >= 36, rect.height >= 14 else { return }
 

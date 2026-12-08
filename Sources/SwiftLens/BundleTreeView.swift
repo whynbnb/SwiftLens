@@ -172,20 +172,13 @@ private struct BundleNodeRow: View {
     private var canExpand: Bool { node.isDirectory && !node.children.isEmpty }
     private var isRoot: Bool { node.path.isEmpty }
     private var isDirectlyHighlighted: Bool { highlightedPath == node.path }
-    private var isOnHighlightChain: Bool {
-        guard let highlightedPath else { return false }
-        if node.path.isEmpty { return true }
-        return highlightedPath == node.path || highlightedPath.hasPrefix(node.path + "/")
-    }
     private var percentText: String? {
         guard node.isDirectory, totalSize > 0, node.size > 0 else { return nil }
         return String(format: "%.1f%%", Double(node.size) / Double(totalSize) * 100)
     }
 
     private var highlightFill: Color {
-        if isDirectlyHighlighted { return Color.accentColor.opacity(0.18) }
-        if isOnHighlightChain { return Color.accentColor.opacity(0.06) }
-        return .clear
+        isDirectlyHighlighted ? Color.accentColor.opacity(0.18) : .clear
     }
 
     var body: some View {
