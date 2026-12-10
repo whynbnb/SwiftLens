@@ -60,6 +60,38 @@ enum L10n {
         case badgeStrictFail
         // 分区标题
         case basicInfo
+        case iconTitle
+        case iconSource
+        case iconFileLabel
+        case iconFileSizeLabel
+        case iconMaxSizeLabel
+        case iconAlphaLabel
+        case iconColorSpaceLabel
+        case iconAlphaYes
+        case iconAlphaNo
+        case iconAlphaUnknown
+        case iconKindICNS
+        case iconKindPNG
+        case iconKindJPEG
+        case iconKindTIFF
+        case iconKindGIF
+        case iconKindAssetCatalog
+        case iconKindSystem
+        case iconKindUnknown
+        case iconDeclaredLabel
+        case iconDeclaredFileMissing
+        case iconStandardSizes
+        case iconStandardNote
+        case iconSizePresentHelp
+        case iconSizeMissingHelp
+        case iconSizeUnknownHelp
+        case iconSizeUnknown
+        case iconResources
+        case iconNoResources
+        case iconAssetCatalogNote
+        case iconAssetCatalogMixedNote
+        case iconFallbackNote
+        case iconPreviewHelp
         case runtime
         case architectures
         case documentTypes
@@ -622,7 +654,28 @@ enum L10n {
         .badgeAgentApp: "Agent App (无 Dock)", .badgeBackground: "仅后台 (Background)",
         .badgeIOSPort: "iOS 移植包",
         .badgeSandboxed: "沙盒应用", .badgeNoSandbox: "非沙盒", .badgeStrictFail: "严格验证未通过",
-        .basicInfo: "基本信息", .runtime: "运行环境 & 部署",
+        .basicInfo: "基本信息",
+        .iconTitle: "图标",
+        .iconSource: "来源", .iconFileLabel: "文件", .iconFileSizeLabel: "文件大小",
+        .iconMaxSizeLabel: "最大尺寸", .iconAlphaLabel: "透明通道", .iconColorSpaceLabel: "色彩空间",
+        .iconAlphaYes: "包含", .iconAlphaNo: "不包含", .iconAlphaUnknown: "未知",
+        .iconKindICNS: "ICNS 图标文件", .iconKindPNG: "PNG 图片", .iconKindJPEG: "JPEG 图片",
+        .iconKindTIFF: "TIFF 图片", .iconKindGIF: "GIF 图片",
+        .iconKindAssetCatalog: "Assets.car 资产目录", .iconKindSystem: "系统渲染图标",
+        .iconKindUnknown: "未知格式",
+        .iconDeclaredLabel: "Info.plist 声明", .iconDeclaredFileMissing: "声明的图标文件未找到",
+        .iconStandardSizes: "标准 macOS 图标尺寸",
+        .iconStandardNote: "macOS 应用图标通常以 1024×1024 画布导出，并为 16–512 pt 提供 @1x / @2x 版本。",
+        .iconSizePresentHelp: "图标资源中包含该像素尺寸",
+        .iconSizeMissingHelp: "图标资源中没有该像素尺寸",
+        .iconSizeUnknownHelp: "无法逐尺寸枚举，仅显示系统渲染结果",
+        .iconSizeUnknown: "无法枚举",
+        .iconResources: "图标资源", .iconNoResources: "未解析到可枚举的图标尺寸资源。",
+        .iconAssetCatalogNote: "图标编译在 Assets.car 中，无法直接枚举各尺寸；上方尺寸状态基于系统渲染图标，仅供参考。",
+        .iconAssetCatalogMixedNote: "该应用还包含 Assets.car；ICNS 中未找到的尺寸可能由资产目录提供，无法直接枚举。",
+        .iconFallbackNote: "未找到独立图标文件，显示的是系统渲染图标，原始尺寸未知。",
+        .iconPreviewHelp: "点击在 Finder 中显示图标文件",
+        .runtime: "运行环境 & 部署",
         .architectures: "架构 (Mach-O)", .documentTypes: "文档类型 (CFBundleDocumentTypes)",
         .urlSchemes: "URL Schemes", .privacy: "隐私权限描述 (TCC Usage Descriptions)",
         .privacyManifests: "隐私清单 (PrivacyInfo.xcprivacy)",
@@ -968,7 +1021,28 @@ enum L10n {
         .badgeAgentApp: "Agent App (no Dock)", .badgeBackground: "Background-only",
         .badgeIOSPort: "iOS port",
         .badgeSandboxed: "Sandboxed", .badgeNoSandbox: "Not Sandboxed", .badgeStrictFail: "Strict validation failed",
-        .basicInfo: "Basic", .runtime: "Runtime & Deployment",
+        .basicInfo: "Basic",
+        .iconTitle: "App Icon",
+        .iconSource: "Source", .iconFileLabel: "File", .iconFileSizeLabel: "File Size",
+        .iconMaxSizeLabel: "Largest", .iconAlphaLabel: "Alpha", .iconColorSpaceLabel: "Color Space",
+        .iconAlphaYes: "Present", .iconAlphaNo: "None", .iconAlphaUnknown: "Unknown",
+        .iconKindICNS: "ICNS file", .iconKindPNG: "PNG image", .iconKindJPEG: "JPEG image",
+        .iconKindTIFF: "TIFF image", .iconKindGIF: "GIF image",
+        .iconKindAssetCatalog: "Assets.car catalog", .iconKindSystem: "System-rendered icon",
+        .iconKindUnknown: "Unknown format",
+        .iconDeclaredLabel: "Info.plist Declarations", .iconDeclaredFileMissing: "Declared icon file not found",
+        .iconStandardSizes: "Standard macOS Icon Sizes",
+        .iconStandardNote: "macOS app icons are usually exported from a 1024×1024 canvas with @1x/@2x versions for 16–512 pt.",
+        .iconSizePresentHelp: "This pixel size exists in the icon resource",
+        .iconSizeMissingHelp: "This pixel size is missing from the icon resource",
+        .iconSizeUnknownHelp: "Individual sizes cannot be enumerated; only the system-rendered icon is available",
+        .iconSizeUnknown: "Unavailable",
+        .iconResources: "Icon Resources", .iconNoResources: "No enumerable icon size resources were found.",
+        .iconAssetCatalogNote: "The icon is compiled into Assets.car, so individual sizes cannot be enumerated; the status above reflects the system-rendered icon.",
+        .iconAssetCatalogMixedNote: "This app also ships an Assets.car; sizes missing from the ICNS may come from the asset catalog and cannot be enumerated directly.",
+        .iconFallbackNote: "No standalone icon file was found; this is the system-rendered icon and its original sizes are unknown.",
+        .iconPreviewHelp: "Click to reveal the icon file in Finder",
+        .runtime: "Runtime & Deployment",
         .architectures: "Architectures (Mach-O)", .documentTypes: "Document Types (CFBundleDocumentTypes)",
         .urlSchemes: "URL Schemes", .privacy: "Privacy (TCC Usage Descriptions)",
         .privacyManifests: "Privacy Manifests (PrivacyInfo.xcprivacy)",

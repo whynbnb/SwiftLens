@@ -176,6 +176,7 @@ struct AppInfo {
 
     // 图标
     let icon: NSImage?
+    let iconInspection: IconInspection
 }
 
 enum AppInfoLoader {
@@ -294,11 +295,22 @@ enum AppInfoLoader {
         // CFBundleIcons 是字典 (含 CFBundlePrimaryIcon.CFBundleIconFiles 数组),
         // 不能用 str() 取, 需解析字典提取图标名
         var icon: NSImage?
+        var iconSourceURL: URL?
         var iconCandidates: [URL] = []
+        var declaredIcons: [(key: String, value: String)] = []
         // 1) CFBundleIconFile — 直接是文件名
         if let name = str("CFBundleIconFile") {
+            declaredIcons.append(("CFBundleIconFile", name))
             iconCandidates.append(url.appendingPathComponent("Contents/Resources/\(name)"))
             iconCandidates.append(url.appendingPathComponent("Contents/Resources/\(name).icns"))
+            iconCandidates.append(url.appendingPathComponent("Contents/Resources/\(name).png"))
+            iconCandidates.append(url.appendingPathComponent("Contents/Resources/\(name)@2x.png"))
+        }
+        // CFBundleIconName — Asset Catalog 中的图标名称；部分应用仍保留同名 .icns 作为兼容回退
+        if let name = str("CFBundleIconName") {
+            declaredIcons.append(("CFBundleIconName", name))
+            iconCandidates.append(url.appendingPathComponent("Contents/Resources/\(name).icns"))
+            iconCandidates.append(url.appendingPathComponent("Contents/Resources/\(name).png"))
         }
         // 2) CFBundleIcons 字典 → CFBundlePrimaryIcon.CFBundleIconFiles 数组
         if let iconsDict = rawPlist["CFBundleIcons"] as? [String: Any],
@@ -306,6 +318,7 @@ enum AppInfoLoader {
            let files = primary["CFBundleIconFiles"] as? [Any] {
             for f in files {
                 if let name = f as? String {
+                    declaredIcons.append(("CFBundleIcons.CFBundlePrimaryIcon", name))
                     iconCandidates.append(url.appendingPathComponent("Contents/Resources/\(name)"))
                     iconCandidates.append(url.appendingPathComponent("Contents/Resources/\(name).icns"))
                     iconCandidates.append(url.appendingPathComponent("Contents/Resources/\(name)@2x.png"))
@@ -324,14 +337,18 @@ enum AppInfoLoader {
             }
         }
         for c in iconCandidates {
-            if FileManager.default.fileExists(atPath: c.path) {
-                icon = NSImage(contentsOf: c)
-                if icon != nil { break }
+            if FileManager.default.fileExists(atPath: c.path),
+               let loaded = NSImage(contentsOf: c) {
+                icon = loaded
+                iconSourceURL = c
+                break
             }
         }
         if icon == nil {
             icon = NSWorkspace.shared.icon(forFile: url.path)
         }
+        let iconInspection = IconInspection.inspect(bundleURL: url, iconURL: iconSourceURL,
+                                                    icon: icon, declared: declaredIcons)
 
         let slices = executable.map { ArchitectureReader.readSlices(at: $0) } ?? []
         let architectures = slices.map(\.architecture)
@@ -454,7 +471,8 @@ enum AppInfoLoader {
             extra: ExtraInfoReader.read(from: rawPlist, bundleURL: url),
             privacyManifests: privacyManifests,
             hasMASReceipt: hasMASReceipt,
-            icon: icon
+            icon: icon,
+            iconInspection: iconInspection
         )
     }
 
@@ -835,6 +853,13 @@ extension AppInfo {
         if !extendedXattrs.names.isEmpty {
             lines.append("\(L10n.t(.cliXattrs)): \(extendedXattrs.names.joined(separator: ", "))")
         }
+        var iconLine = "\(L10n.t(.iconTitle)): \(L10n.t(iconInspection.kind.title))"
+        if let path = iconInspection.relativePath { iconLine += " — \(path)" }
+        if let largest = iconInspection.largestPixelSize { iconLine += " — \(largest) px" }
+        if iconInspection.canEnumerateSizes {
+            iconLine += " — \(iconInspection.providedSizeCount)/\(IconInspection.standardPixels.count)"
+        }
+        lines.append(iconLine)
         lines.append("\(L10n.t(.cliSubBundles)): \(subBundles.count) \(L10n.t(.cliPlistKeys)) (\(Self.formatBytes(subBundlesTotalSize)))")
         for sub in subBundles.prefix(8) {
             var line = "  · [\(sub.kind.rawValue)] \(sub.relativePath) — \(sub.bundleIdentifier ?? "—") (\(sub.signatureState.localizedName)"
@@ -881,6 +906,29 @@ extension AppInfo {
             "codeSignature": health.hasCodeSignature,
             "ok": health.isOK
         ]
+        let iconDict: [String: Any] = [
+            "kind": iconInspection.kind.rawValue,
+            "path": iconInspection.relativePath ?? "",
+            "fileSize": iconInspection.fileSize ?? 0,
+            "pixelWidth": iconInspection.pixelWidth ?? 0,
+            "pixelHeight": iconInspection.pixelHeight ?? 0,
+            "largestPixelSize": iconInspection.largestPixelSize ?? 0,
+            "hasAlpha": iconInspection.hasAlpha as Any? ?? NSNull(),
+            "colorSpace": iconInspection.colorSpace ?? "",
+            "assetCatalog": iconInspection.assetCatalogRelativePath ?? "",
+            "declared": iconInspection.declaredIcons.map { item -> [String: Any] in
+                ["key": item.key, "value": item.value, "exists": item.exists,
+                 "isAssetName": item.isAssetName, "path": item.resolvedRelativePath ?? ""]
+            },
+            "representations": iconInspection.representations.map { rep -> [String: Any] in
+                ["type": rep.type, "width": rep.pixelWidth, "height": rep.pixelHeight,
+                 "bytes": rep.byteCount ?? 0, "png": rep.isPNG]
+            },
+            "standardSizes": iconInspection.standardSizes.map { size -> [String: Any] in
+                ["pixels": size.pixels, "usage": size.usage,
+                 "status": size.statusName, "sources": size.sources]
+            }
+        ]
         let dict: [String: Any] = [
             "name": displayName ?? bundleName ?? bundleURL.lastPathComponent,
             "path": bundleURL.path,
@@ -894,6 +942,7 @@ extension AppInfo {
             "totalFiles": bundleTree.totalFiles,
             "bundleScanComplete": bundleTree.scanComplete,
             "rawInfoPlist": Self.jsonSafe(rawInfoPlist),
+            "icon": iconDict,
             "urlTypes": urlTypes.map { type -> [String: Any] in
                 ["name": type.name as Any? ?? NSNull(), "role": type.role as Any? ?? NSNull(), "schemes": type.schemes]
             },

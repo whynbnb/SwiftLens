@@ -13,7 +13,7 @@ struct DetailView: View {
 
     /// 顶部状态对应的目标位置锚点。
     private enum DetailAnchor: Hashable {
-        case basic, runtime, dependencies, privacyManifests, launchItems, sizeBreakdown, rawPlist, fileTree
+        case icon, basic, runtime, dependencies, privacyManifests, launchItems, sizeBreakdown, rawPlist, fileTree
         case architectures
         case quarantine
         case codeSign
@@ -58,6 +58,7 @@ struct DetailView: View {
                     searchBar
                     if searchQuery.isEmpty {
                         sectionNavigation(proxy: proxy)
+                        iconSection.id(DetailAnchor.icon)
                         reportSections
                     } else {
                         searchResultsSection
@@ -84,6 +85,7 @@ struct DetailView: View {
     private func sectionNavigation(proxy: ScrollViewProxy) -> some View {
         Menu {
             if appState.showFileTree { sectionLink(.bundleTree, to: .fileTree, proxy: proxy) }
+            sectionLink(.iconTitle, to: .icon, proxy: proxy)
             sectionLink(.basicInfo, to: .basic, proxy: proxy)
             sectionLink(.runtime, to: .runtime, proxy: proxy)
             sectionLink(.architectures, to: .architectures, proxy: proxy)
@@ -221,6 +223,10 @@ struct DetailView: View {
         for item in info.launchAgents {
             add(L10n.t(.launchAgents), item.label, item.relativePath, section: .launchItems)
         }
+        for item in info.iconInspection.declaredIcons {
+            add(L10n.t(.iconTitle), item.key, item.value,
+                section: .icon, file: item.resolvedRelativePath)
+        }
         let fileTitle = L10n.t(.bundleTree)
         let roleTitles = Dictionary(uniqueKeysWithValues: BundleRole.allCases.map { ($0, $0.title) })
         add(fileTitle, info.bundleURL.lastPathComponent, roleTitles[.bundleRoot] ?? "", file: "")
@@ -278,16 +284,24 @@ struct DetailView: View {
         VStack(alignment: .leading, spacing: 10) {
             // 第一行：图标 + 名称 + 版本徽章；右上 架构 + 形态徽章两组
             HStack(alignment: .top, spacing: 16) {
-                if let icon = info.icon {
-                    Image(nsImage: icon)
-                        .resizable()
-                        .frame(width: 72, height: 72)
-                } else {
-                    Image(systemName: "app")
-                        .resizable()
-                        .frame(width: 72, height: 72)
-                        .foregroundStyle(.secondary)
+                Button {
+                    withAnimation { proxy.scrollTo(DetailAnchor.icon, anchor: .top) }
+                } label: {
+                    Group {
+                        if let icon = info.icon {
+                            Image(nsImage: icon)
+                                .resizable()
+                        } else {
+                            Image(systemName: "app")
+                                .resizable()
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(width: 72, height: 72)
                 }
+                .buttonStyle(.plain)
+                .help(L10n.t(.iconTitle))
+                .accessibilityLabel(L10n.t(.iconTitle))
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(info.displayName ?? info.bundleName ?? info.bundleURL.lastPathComponent)
@@ -395,6 +409,11 @@ struct DetailView: View {
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 10).fill(.quaternary.opacity(0.3)))
+    }
+
+    // MARK: 图标
+    private var iconSection: some View {
+        IconSectionView(icon: info.icon, inspection: info.iconInspection)
     }
 
     // MARK: 基本信息

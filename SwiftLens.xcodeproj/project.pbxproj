@@ -12,6 +12,7 @@
 		2D1D30BE9D26A6D592696032 /* L10n.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E8A33852E2CCDA0DEF418B8 /* L10n.swift */; };
 		30A5B52914B1E3138477806C /* DetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C37D255005297A2E3CAA6D7E /* DetailView.swift */; };
 		31886A6A27E0D833DEEDE68B /* BundleTreeReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = B252E844B41119B85E171600 /* BundleTreeReader.swift */; };
+		35337276F99BB0707B913646 /* IconInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0EB1622C64E9F653F012706 /* IconInspector.swift */; };
 		4397F0C6BF65F046CCDDD0AA /* ExtraInfoReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE3F81620219ECDED462D3E /* ExtraInfoReader.swift */; };
 		63446124D8536F3C0F7DA22F /* QuarantineReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8F4FC2179C1929ECFB2F76B /* QuarantineReader.swift */; };
 		6A1B304AEA06001F9FBE5ABC /* HelpView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 704B61365126BC67978333B2 /* HelpView.swift */; };
@@ -22,6 +23,7 @@
 		90FAE49826412170FBE4EC18 /* InfoPlistParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 477E6AE75CCDD0E66CDC0B63 /* InfoPlistParser.swift */; };
 		A9879BF412713FC1D01C36CC /* ExtendedXattrReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3664FAC4DF1282A2CEDA5527 /* ExtendedXattrReader.swift */; };
 		AB22DA34C5028CF33DEC1937 /* AppComparison.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4727FCBC7F2D338D04CC7DE /* AppComparison.swift */; };
+		B6E162F46A511A1C1721E2F8 /* IconSectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B983D03C515A997E7F38C59D /* IconSectionView.swift */; };
 		BC1F186E548E7D87A0919884 /* BundleTreemapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 643C4D2B27FB9563C0CF7B81 /* BundleTreemapView.swift */; };
 		BDFDC26FEAB4583F9CC04301 /* CodeSignReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C795C5BDC92F66A143953E7 /* CodeSignReader.swift */; };
 		BE899970B1B9CEFEE5E2341D /* PrivacyReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64B1C09A3AEFCD012CD65858 /* PrivacyReader.swift */; };
@@ -56,6 +58,8 @@
 		9F40FCCD35CE21ABC430456D /* SharedViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedViews.swift; sourceTree = "<group>"; };
 		B252E844B41119B85E171600 /* BundleTreeReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BundleTreeReader.swift; sourceTree = "<group>"; };
 		B8F4FC2179C1929ECFB2F76B /* QuarantineReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuarantineReader.swift; sourceTree = "<group>"; };
+		B983D03C515A997E7F38C59D /* IconSectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconSectionView.swift; sourceTree = "<group>"; };
+		C0EB1622C64E9F653F012706 /* IconInspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconInspector.swift; sourceTree = "<group>"; };
 		C37D255005297A2E3CAA6D7E /* DetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailView.swift; sourceTree = "<group>"; };
 		C46223D5510A6F3D23A95FB8 /* SubBundleScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubBundleScanner.swift; sourceTree = "<group>"; };
 		C9D75198F55662D1DF7CC70A /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
@@ -95,6 +99,8 @@
 				3664FAC4DF1282A2CEDA5527 /* ExtendedXattrReader.swift */,
 				5EE3F81620219ECDED462D3E /* ExtraInfoReader.swift */,
 				704B61365126BC67978333B2 /* HelpView.swift */,
+				C0EB1622C64E9F653F012706 /* IconInspector.swift */,
+				B983D03C515A997E7F38C59D /* IconSectionView.swift */,
 				477E6AE75CCDD0E66CDC0B63 /* InfoPlistParser.swift */,
 				5E8A33852E2CCDA0DEF418B8 /* L10n.swift */,
 				721350B973F0F0D2602AA76C /* MachODependencyReader.swift */,
@@ -221,6 +227,8 @@
 				A9879BF412713FC1D01C36CC /* ExtendedXattrReader.swift in Sources */,
 				4397F0C6BF65F046CCDDD0AA /* ExtraInfoReader.swift in Sources */,
 				6A1B304AEA06001F9FBE5ABC /* HelpView.swift in Sources */,
+				35337276F99BB0707B913646 /* IconInspector.swift in Sources */,
+				B6E162F46A511A1C1721E2F8 /* IconSectionView.swift in Sources */,
 				90FAE49826412170FBE4EC18 /* InfoPlistParser.swift in Sources */,
 				2D1D30BE9D26A6D592696032 /* L10n.swift in Sources */,
 				D93FBF08C1DE9897709C2071 /* MachODependencyReader.swift in Sources */,
