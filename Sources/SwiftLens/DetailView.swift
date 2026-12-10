@@ -58,7 +58,6 @@ struct DetailView: View {
                     searchBar
                     if searchQuery.isEmpty {
                         sectionNavigation(proxy: proxy)
-                        iconSection.id(DetailAnchor.icon)
                         reportSections
                     } else {
                         searchResultsSection
@@ -114,6 +113,7 @@ struct DetailView: View {
         return layout {
             VStack(alignment: .leading, spacing: 16) {
                 if appState.showFileTree { bundleTreeSection.id(DetailAnchor.fileTree) }
+                iconSection.id(DetailAnchor.icon)
                 basicSection.id(DetailAnchor.basic)
                 runtimeSection.id(DetailAnchor.runtime)
                 CompatibilitySection(info: info)
