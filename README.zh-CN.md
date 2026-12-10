@@ -57,7 +57,7 @@
 - **Electron / 构建元数据 / 厂商** —— `ElectronTeamID`、`SourceVersion`、`requiredBuildHash`、`SCMRevision`、`AppIdentifierPrefix`、`CFBundleSpokenName`、`VendorCode`、`OrganizationIdentifier`、`CTFontSuppressAutoDownload`。
 - **Bonjour** —— `NSBonjourServices` 原样显示，不再追加 `_…._tcp` 后缀造成重复拼接。
 - **文件信息** —— 递归 bundle 体积、修改 / 创建时间、八进制权限、App Store 收据，以及按 `Contents` 一级目录统计的 **体积构成** 与占比。
-- **图标检视** —— 独立的「图标」卡片提供棋盘格预览、实际图标文件（来自 `CFBundleIconFile` / `CFBundleIcons` / `CFBundleIconName`，缺失文件会标出）、文件大小、最大像素尺寸、透明通道与色彩空间。`.icns` 中每个图像块都会列出类型码、像素尺寸和字节大小；「标准 macOS 图标尺寸」参考表覆盖 16 / 32 / 64 / 128 / 256 / 512 / 1024 px 及对应的 1x / 2x pt，并标出图标实际提供了哪些尺寸。可能来自 `Assets.car` 或系统渲染回退的尺寸会显示为「无法枚举」而不是「未提供」。点击预览或文件夹按钮可在 Finder 中显示图标。
+- **图标检视** —— 独立的「图标」卡片提供棋盘格预览、实际图标文件（来自 `CFBundleIconFile` / `CFBundleIcons` / `CFBundleIconName`，缺失文件会标出）、文件大小、最大像素尺寸、透明通道与色彩空间。`.icns` 中每个图像块都会列出类型码、像素尺寸和字节大小；「标准 macOS 图标尺寸」参考表覆盖 16 / 32 / 64 / 128 / 256 / 512 / 1024 px 及对应的 1x / 2x pt，并标出图标实际提供了哪些尺寸。点击某个尺寸会按该标准尺寸预览图标，虚线框表示标准尺寸边界，并显示实际资源与目标尺寸，区分精确匹配、放大或缩小。可能来自 `Assets.car` 或系统渲染回退的尺寸会显示为「无法枚举」而不是「未提供」。点击预览或文件夹按钮可在 Finder 中显示图标。
 - **Info.plist 健康检查** —— 实际 plist 路径、XML / Binary 格式、缺失必需键、主可执行文件与 `_CodeSignature` 资源检查，并展示 `LSMinimumSystemVersionByArchitecture`。
 - **版本对比窗口** —— `⌘⇧D` 或「更多 ▸ 版本对比…」打开独立窗口，选择或拖入两个 `.app`。综合 Bundle ID、签名身份、名称和内嵌结构判断，证据不足时可手动继续。支持精确字节数、保留类型的 plist 与 entitlements、按架构的依赖、隐私声明、启动项，以及按相对路径的文件对比；SHA-256 可识别同大小的文件内容变化。
 - **文件树** —— 可展开的 bundle 文件树，目录体积递归汇总，经典目录优先排序，标准路径带角色徽章和 ⓘ 悬浮说明。可在 `更多 ▸ 显示文件树` 或设置中隐藏，并记住选择。超大 bundle 的可见树最多 4,000 个节点，体积统计仍为完整值。标题旁的菜单可在仅文件树（默认）、仅面积图或两者同时显示之间切换，并记住选择。面积图按体积成比例绘制，最多展开四层以保持可读性；悬停面积图或文件树行会高亮另一侧的对应项，点击矩形在 Finder 中显示。
