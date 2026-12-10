@@ -5,6 +5,16 @@ import AppKit
 struct IconSectionView: View {
     let icon: NSImage?
     let inspection: IconInspection
+    @State private var selectedPixels: Int
+
+    init(icon: NSImage?, inspection: IconInspection, initialPixels: Int? = nil) {
+        self.icon = icon
+        self.inspection = inspection
+        let fallback = inspection.standardSizes.last(where: { $0.isPresent })?.pixels
+            ?? IconInspection.standardPixels.last?.pixels
+            ?? 1024
+        _selectedPixels = State(initialValue: initialPixels ?? fallback)
+    }
 
     var body: some View {
         SectionView(L10n.t(.iconTitle), subtitle: subtitle) {
@@ -105,6 +115,7 @@ struct IconSectionView: View {
                             standardSizeCard(size)
                         }
                     }
+                    selectedSizePreview
                     Text(L10n.t(.iconStandardNote))
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
@@ -224,6 +235,23 @@ struct IconSectionView: View {
     }
 
     private func standardSizeCard(_ size: IconInspection.StandardSize) -> some View {
+        let selected = selectedPixels == size.pixels
+        return Button {
+            withAnimation(.easeInOut(duration: 0.15)) {
+                selectedPixels = size.pixels
+            }
+        } label: {
+            standardSizeCardBody(size, selected: selected)
+        }
+        .buttonStyle(.plain)
+        .help(L10n.t(.iconPreviewHint))
+        .accessibilityLabel(Text(verbatim: "\(size.pixels) px"))
+        .accessibilityHint(L10n.t(.iconPreviewHint))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func standardSizeCardBody(_ size: IconInspection.StandardSize,
+                                      selected: Bool) -> some View {
         let usages = size.usage.components(separatedBy: " · ")
         let symbol: String
         let color: Color
@@ -266,12 +294,171 @@ struct IconSectionView: View {
         .padding(.horizontal, 7)
         .padding(.vertical, 5)
         .frame(height: 50, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 6).fill(.quaternary.opacity(0.32)))
+        .background(
+            RoundedRectangle(cornerRadius: 6)
+                .fill(selected
+                      ? AnyShapeStyle(Color.accentColor.opacity(0.14))
+                      : AnyShapeStyle(.quaternary.opacity(0.32)))
+        )
         .overlay(
             RoundedRectangle(cornerRadius: 6)
-                .strokeBorder(.quaternary.opacity(0.45), lineWidth: 0.5)
+                .strokeBorder(selected
+                              ? AnyShapeStyle(Color.accentColor.opacity(0.9))
+                              : AnyShapeStyle(.quaternary.opacity(0.45)),
+                              lineWidth: selected ? 1.4 : 0.5)
         )
         .help(help)
+    }
+
+    // MARK: 选中尺寸的对比预览
+
+    private enum SizeMatch {
+        case exact, upscaled, downscaled, unknown
+    }
+
+    private var selectedStandardSize: IconInspection.StandardSize? {
+        inspection.standardSizes.first { $0.pixels == selectedPixels }
+    }
+
+    private func nearestRepresentation(for target: Int) -> IconInspection.Representation? {
+        let reps = inspection.representations
+        guard !reps.isEmpty else { return nil }
+        if let exact = reps.first(where: { max($0.pixelWidth, $0.pixelHeight) == target }) {
+            return exact
+        }
+        return reps.min { a, b in
+            let pa = max(a.pixelWidth, a.pixelHeight)
+            let pb = max(b.pixelWidth, b.pixelHeight)
+            let da = abs(log2(Double(pa) / Double(target)))
+            let db = abs(log2(Double(pb) / Double(target)))
+            if da == db { return pa > pb }
+            return da < db
+        }
+    }
+
+    private var selectedMatch: SizeMatch {
+        guard let size = selectedStandardSize else { return .unknown }
+        // 有 Assets.car 或系统渲染兜底时，无法确认该尺寸实际由谁提供。
+        guard size.status != .unknown,
+              let rep = nearestRepresentation(for: size.pixels) else { return .unknown }
+        let pixels = max(rep.pixelWidth, rep.pixelHeight)
+        if pixels == size.pixels { return .exact }
+        return pixels < size.pixels ? .upscaled : .downscaled
+    }
+
+    private var selectedSourceText: String {
+        if selectedMatch != .unknown,
+           let rep = nearestRepresentation(for: selectedPixels) {
+            return "\(rep.type) · \(max(rep.pixelWidth, rep.pixelHeight)) px"
+        }
+        if let largest = inspection.representations.max(by: {
+            max($0.pixelWidth, $0.pixelHeight) < max($1.pixelWidth, $1.pixelHeight)
+        }) {
+            return "\(largest.type) · \(max(largest.pixelWidth, largest.pixelHeight)) px"
+        }
+        switch inspection.kind {
+        case .system:       return L10n.t(.iconKindSystem)
+        case .assetCatalog: return L10n.t(.iconKindAssetCatalog)
+        default:            return L10n.t(.iconPreviewNoSource)
+        }
+    }
+
+    private var selectedMatchText: String {
+        switch selectedMatch {
+        case .exact:      return L10n.t(.iconPreviewExact)
+        case .upscaled:   return L10n.t(.iconPreviewUpscaled)
+        case .downscaled: return L10n.t(.iconPreviewDownscaled)
+        case .unknown:    return L10n.t(.iconPreviewUnknown)
+        }
+    }
+
+    private var selectedMatchSymbol: String {
+        switch selectedMatch {
+        case .exact:      return "checkmark.circle.fill"
+        case .upscaled:   return "arrow.up.right.circle"
+        case .downscaled: return "arrow.down.right.circle"
+        case .unknown:    return "questionmark.circle"
+        }
+    }
+
+    private var selectedMatchColor: Color {
+        switch selectedMatch {
+        case .exact:      return .green
+        case .upscaled:   return .orange
+        case .downscaled: return .secondary
+        case .unknown:    return .secondary.opacity(0.7)
+        }
+    }
+
+    private var selectedSizePreview: some View {
+        HStack(alignment: .top, spacing: 16) {
+            sizePreviewCanvas(target: selectedPixels)
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(L10n.t(.iconPreviewTitle))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text(verbatim: "\(selectedPixels) px")
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+                factRow(L10n.t(.iconPreviewSourceLabel), selectedSourceText)
+                factRow(L10n.t(.iconPreviewTargetLabel), "\(selectedPixels) px")
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Image(systemName: selectedMatchSymbol)
+                        .font(.system(size: 10))
+                        .foregroundStyle(selectedMatchColor)
+                    Text(selectedMatchText)
+                        .font(.caption2)
+                        .foregroundStyle(selectedMatchColor)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.top, 1)
+                Text(L10n.t(.iconPreviewDashedNote))
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 8).fill(.quaternary.opacity(0.22)))
+    }
+
+    private func sizePreviewCanvas(target: Int) -> some View {
+        let available: CGFloat = 144
+        let iconSide: CGFloat = {
+            guard selectedMatch != .unknown,
+                  let rep = nearestRepresentation(for: target) else { return available }
+            let pixels = max(rep.pixelWidth, rep.pixelHeight)
+            guard pixels > 0, pixels < target else { return available }
+            return available * CGFloat(pixels) / CGFloat(target)
+        }()
+
+        return ZStack {
+            IconCheckerboard()
+            if let icon {
+                Image(nsImage: icon)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: iconSide, height: iconSide)
+            } else {
+                Image(systemName: "app")
+                    .font(.system(size: 54))
+                    .foregroundStyle(.secondary)
+            }
+            Rectangle()
+                .strokeBorder(Color.accentColor.opacity(0.85),
+                              style: StrokeStyle(lineWidth: 1.2, dash: [5, 3]))
+                .frame(width: available, height: available)
+        }
+        .frame(width: 176, height: 176)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(.quaternary.opacity(0.5), lineWidth: 0.5)
+        )
     }
 
     private func representationChip(_ rep: IconInspection.Representation) -> some View {

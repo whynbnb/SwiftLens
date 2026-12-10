@@ -92,6 +92,16 @@ enum L10n {
         case iconAssetCatalogMixedNote
         case iconFallbackNote
         case iconPreviewHelp
+        case iconPreviewTitle
+        case iconPreviewHint
+        case iconPreviewSourceLabel
+        case iconPreviewTargetLabel
+        case iconPreviewNoSource
+        case iconPreviewExact
+        case iconPreviewUpscaled
+        case iconPreviewDownscaled
+        case iconPreviewUnknown
+        case iconPreviewDashedNote
         case runtime
         case architectures
         case documentTypes
@@ -675,6 +685,15 @@ enum L10n {
         .iconAssetCatalogMixedNote: "该应用还包含 Assets.car；ICNS 中未找到的尺寸可能由资产目录提供，无法直接枚举。",
         .iconFallbackNote: "未找到独立图标文件，显示的是系统渲染图标，原始尺寸未知。",
         .iconPreviewHelp: "点击在 Finder 中显示图标文件",
+        .iconPreviewTitle: "尺寸预览",
+        .iconPreviewHint: "点击预览该标准尺寸下的图标",
+        .iconPreviewSourceLabel: "实际资源", .iconPreviewTargetLabel: "标准尺寸",
+        .iconPreviewNoSource: "无可用资源",
+        .iconPreviewExact: "资源与标准尺寸精确匹配。",
+        .iconPreviewUpscaled: "资源小于标准尺寸，预览为放大效果。",
+        .iconPreviewDownscaled: "资源大于标准尺寸，预览为缩小效果。",
+        .iconPreviewUnknown: "原始尺寸无法确认，预览仅供参考。",
+        .iconPreviewDashedNote: "虚线框表示标准尺寸边界。",
         .runtime: "运行环境 & 部署",
         .architectures: "架构 (Mach-O)", .documentTypes: "文档类型 (CFBundleDocumentTypes)",
         .urlSchemes: "URL Schemes", .privacy: "隐私权限描述 (TCC Usage Descriptions)",
@@ -1042,6 +1061,15 @@ enum L10n {
         .iconAssetCatalogMixedNote: "This app also ships an Assets.car; sizes missing from the ICNS may come from the asset catalog and cannot be enumerated directly.",
         .iconFallbackNote: "No standalone icon file was found; this is the system-rendered icon and its original sizes are unknown.",
         .iconPreviewHelp: "Click to reveal the icon file in Finder",
+        .iconPreviewTitle: "Size Preview",
+        .iconPreviewHint: "Click to preview the icon at this standard size",
+        .iconPreviewSourceLabel: "Source", .iconPreviewTargetLabel: "Standard",
+        .iconPreviewNoSource: "No source resource",
+        .iconPreviewExact: "The resource matches the standard size exactly.",
+        .iconPreviewUpscaled: "The resource is smaller than the standard size; the preview is upscaled.",
+        .iconPreviewDownscaled: "The resource is larger than the standard size; the preview is downscaled.",
+        .iconPreviewUnknown: "Original sizes cannot be confirmed; the preview is for reference only.",
+        .iconPreviewDashedNote: "The dashed box marks the standard size boundary.",
         .runtime: "Runtime & Deployment",
         .architectures: "Architectures (Mach-O)", .documentTypes: "Document Types (CFBundleDocumentTypes)",
         .urlSchemes: "URL Schemes", .privacy: "Privacy (TCC Usage Descriptions)",
