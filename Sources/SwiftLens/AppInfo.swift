@@ -860,6 +860,7 @@ extension AppInfo {
             iconLine += " — \(iconInspection.providedSizeCount)/\(IconInspection.standardPixels.count)"
         }
         lines.append(iconLine)
+        lines.append("  \(L10n.t(.iconRecommendedSummary))")
         lines.append("\(L10n.t(.cliSubBundles)): \(subBundles.count) \(L10n.t(.cliPlistKeys)) (\(Self.formatBytes(subBundlesTotalSize)))")
         for sub in subBundles.prefix(8) {
             var line = "  · [\(sub.kind.rawValue)] \(sub.relativePath) — \(sub.bundleIdentifier ?? "—") (\(sub.signatureState.localizedName)"
@@ -916,6 +917,10 @@ extension AppInfo {
             "hasAlpha": iconInspection.hasAlpha as Any? ?? NSNull(),
             "colorSpace": iconInspection.colorSpace ?? "",
             "assetCatalog": iconInspection.assetCatalogRelativePath ?? "",
+            "recommendedCanvas": 1024,
+            "recommendedBody": 824,
+            "recommendedMargin": 100,
+            "recommendedCornerRadius": 185.4,
             "declared": iconInspection.declaredIcons.map { item -> [String: Any] in
                 ["key": item.key, "value": item.value, "exists": item.exists,
                  "isAssetName": item.isAssetName, "path": item.resolvedRelativePath ?? ""]

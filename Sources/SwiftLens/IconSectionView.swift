@@ -84,6 +84,19 @@ struct IconSectionView: View {
 
                 Divider().opacity(0.4)
 
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "grid")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 1)
+                    Text(L10n.t(.iconRecommendedSummary))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(8)
+                .background(RoundedRectangle(cornerRadius: 6).fill(.quaternary.opacity(0.2)))
+
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .firstTextBaseline) {
                         Text(L10n.t(.iconStandardSizes))
@@ -115,10 +128,10 @@ struct IconSectionView: View {
                             standardSizeCard(size)
                         }
                     }
-                    selectedSizePreview
                     Text(L10n.t(.iconStandardNote))
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
+                    selectedSizePreview
                 }
 
                 if !inspection.representations.isEmpty {
@@ -320,6 +333,21 @@ struct IconSectionView: View {
         inspection.standardSizes.first { $0.pixels == selectedPixels }
     }
 
+    /// Apple 的经典 macOS 图标网格：1024 画布内 824 的主体，四周 100 px 透明边距。
+    private enum RecommendedGrid {
+        static let canvas: CGFloat = 1024
+        static let body: CGFloat = 824
+        static let margin: CGFloat = 100
+        static let cornerRadius: CGFloat = 185.4
+
+        static var bodyRatio: CGFloat { body / canvas }
+        static var cornerRatio: CGFloat { cornerRadius / body }
+    }
+
+    private var recommendedBodyPixels: Int {
+        Int((CGFloat(selectedPixels) * RecommendedGrid.bodyRatio).rounded())
+    }
+
     private func nearestRepresentation(for target: Int) -> IconInspection.Representation? {
         let reps = inspection.representations
         guard !reps.isEmpty else { return nil }
@@ -404,6 +432,7 @@ struct IconSectionView: View {
                 }
                 factRow(L10n.t(.iconPreviewSourceLabel), selectedSourceText)
                 factRow(L10n.t(.iconPreviewTargetLabel), "\(selectedPixels) px")
+                factRow(L10n.t(.iconPreviewBodyLabel), "≈ \(recommendedBodyPixels) px")
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Image(systemName: selectedMatchSymbol)
                         .font(.system(size: 10))
@@ -428,6 +457,7 @@ struct IconSectionView: View {
 
     private func sizePreviewCanvas(target: Int) -> some View {
         let available: CGFloat = 144
+        let bodySide = available * RecommendedGrid.bodyRatio
         let iconSide: CGFloat = {
             guard selectedMatch != .unknown,
                   let rep = nearestRepresentation(for: target) else { return available }
@@ -448,10 +478,15 @@ struct IconSectionView: View {
                     .font(.system(size: 54))
                     .foregroundStyle(.secondary)
             }
+            // 外框是画布边界；虚线圆角框才是 macOS 推荐的 824 / 1024 图标主体。
             Rectangle()
-                .strokeBorder(Color.accentColor.opacity(0.85),
-                              style: StrokeStyle(lineWidth: 1.2, dash: [5, 3]))
+                .strokeBorder(.quaternary.opacity(0.55), lineWidth: 0.5)
                 .frame(width: available, height: available)
+            RoundedRectangle(cornerRadius: bodySide * RecommendedGrid.cornerRatio,
+                             style: .continuous)
+                .strokeBorder(Color.accentColor.opacity(0.9),
+                              style: StrokeStyle(lineWidth: 1.2, dash: [5, 3]))
+                .frame(width: bodySide, height: bodySide)
         }
         .frame(width: 176, height: 176)
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))

@@ -82,6 +82,7 @@ enum L10n {
         case iconDeclaredFileMissing
         case iconStandardSizes
         case iconStandardNote
+        case iconRecommendedSummary
         case iconSizePresentHelp
         case iconSizeMissingHelp
         case iconSizeUnknownHelp
@@ -96,6 +97,7 @@ enum L10n {
         case iconPreviewHint
         case iconPreviewSourceLabel
         case iconPreviewTargetLabel
+        case iconPreviewBodyLabel
         case iconPreviewNoSource
         case iconPreviewExact
         case iconPreviewUpscaled
@@ -674,8 +676,9 @@ enum L10n {
         .iconKindAssetCatalog: "Assets.car 资产目录", .iconKindSystem: "系统渲染图标",
         .iconKindUnknown: "未知格式",
         .iconDeclaredLabel: "Info.plist 声明", .iconDeclaredFileMissing: "声明的图标文件未找到",
-        .iconStandardSizes: "标准 macOS 图标尺寸",
-        .iconStandardNote: "macOS 应用图标通常以 1024×1024 画布导出，并为 16–512 pt 提供 @1x / @2x 版本。",
+        .iconStandardSizes: "图标资源尺寸",
+        .iconStandardNote: "图标资源通常覆盖 16–512 pt 的 @1x / @2x 版本。",
+        .iconRecommendedSummary: "macOS 推荐图标（经典 .icns 网格）：1024 × 1024 px 画布 · 824 × 824 px 主体 · 四周 100 px 透明边距 · 185.4 px 连续曲率圆角。",
         .iconSizePresentHelp: "图标资源中包含该像素尺寸",
         .iconSizeMissingHelp: "图标资源中没有该像素尺寸",
         .iconSizeUnknownHelp: "无法逐尺寸枚举，仅显示系统渲染结果",
@@ -686,14 +689,15 @@ enum L10n {
         .iconFallbackNote: "未找到独立图标文件，显示的是系统渲染图标，原始尺寸未知。",
         .iconPreviewHelp: "点击在 Finder 中显示图标文件",
         .iconPreviewTitle: "尺寸预览",
-        .iconPreviewHint: "点击预览该标准尺寸下的图标",
-        .iconPreviewSourceLabel: "实际资源", .iconPreviewTargetLabel: "标准尺寸",
+        .iconPreviewHint: "点击按该尺寸预览图标",
+        .iconPreviewSourceLabel: "实际资源", .iconPreviewTargetLabel: "当前画布",
+        .iconPreviewBodyLabel: "推荐主体",
         .iconPreviewNoSource: "无可用资源",
-        .iconPreviewExact: "资源与标准尺寸精确匹配。",
-        .iconPreviewUpscaled: "资源小于标准尺寸，预览为放大效果。",
-        .iconPreviewDownscaled: "资源大于标准尺寸，预览为缩小效果。",
+        .iconPreviewExact: "资源与当前画布尺寸精确匹配。",
+        .iconPreviewUpscaled: "资源小于当前画布尺寸，预览为放大效果。",
+        .iconPreviewDownscaled: "资源大于当前画布尺寸，预览为缩小效果。",
         .iconPreviewUnknown: "原始尺寸无法确认，预览仅供参考。",
-        .iconPreviewDashedNote: "虚线框表示标准尺寸边界。",
+        .iconPreviewDashedNote: "虚线圆角框表示 macOS 推荐主体（824 / 1024）。",
         .runtime: "运行环境 & 部署",
         .architectures: "架构 (Mach-O)", .documentTypes: "文档类型 (CFBundleDocumentTypes)",
         .urlSchemes: "URL Schemes", .privacy: "隐私权限描述 (TCC Usage Descriptions)",
@@ -1050,8 +1054,9 @@ enum L10n {
         .iconKindAssetCatalog: "Assets.car catalog", .iconKindSystem: "System-rendered icon",
         .iconKindUnknown: "Unknown format",
         .iconDeclaredLabel: "Info.plist Declarations", .iconDeclaredFileMissing: "Declared icon file not found",
-        .iconStandardSizes: "Standard macOS Icon Sizes",
-        .iconStandardNote: "macOS app icons are usually exported from a 1024×1024 canvas with @1x/@2x versions for 16–512 pt.",
+        .iconStandardSizes: "Icon Resource Sizes",
+        .iconStandardNote: "Icon resources usually cover @1x/@2x versions for 16–512 pt.",
+        .iconRecommendedSummary: "Recommended macOS icon (classic .icns grid): 1024 × 1024 px canvas · 824 × 824 px body · 100 px transparent margins · 185.4 px continuous corner radius.",
         .iconSizePresentHelp: "This pixel size exists in the icon resource",
         .iconSizeMissingHelp: "This pixel size is missing from the icon resource",
         .iconSizeUnknownHelp: "Individual sizes cannot be enumerated; only the system-rendered icon is available",
@@ -1062,14 +1067,15 @@ enum L10n {
         .iconFallbackNote: "No standalone icon file was found; this is the system-rendered icon and its original sizes are unknown.",
         .iconPreviewHelp: "Click to reveal the icon file in Finder",
         .iconPreviewTitle: "Size Preview",
-        .iconPreviewHint: "Click to preview the icon at this standard size",
-        .iconPreviewSourceLabel: "Source", .iconPreviewTargetLabel: "Standard",
+        .iconPreviewHint: "Click to preview the icon at this size",
+        .iconPreviewSourceLabel: "Source", .iconPreviewTargetLabel: "Canvas",
+        .iconPreviewBodyLabel: "Icon body",
         .iconPreviewNoSource: "No source resource",
-        .iconPreviewExact: "The resource matches the standard size exactly.",
-        .iconPreviewUpscaled: "The resource is smaller than the standard size; the preview is upscaled.",
-        .iconPreviewDownscaled: "The resource is larger than the standard size; the preview is downscaled.",
+        .iconPreviewExact: "The resource matches the canvas size exactly.",
+        .iconPreviewUpscaled: "The resource is smaller than the canvas size; the preview is upscaled.",
+        .iconPreviewDownscaled: "The resource is larger than the canvas size; the preview is downscaled.",
         .iconPreviewUnknown: "Original sizes cannot be confirmed; the preview is for reference only.",
-        .iconPreviewDashedNote: "The dashed box marks the standard size boundary.",
+        .iconPreviewDashedNote: "The dashed rounded box marks Apple's recommended icon body (824 / 1024).",
         .runtime: "Runtime & Deployment",
         .architectures: "Architectures (Mach-O)", .documentTypes: "Document Types (CFBundleDocumentTypes)",
         .urlSchemes: "URL Schemes", .privacy: "Privacy (TCC Usage Descriptions)",
